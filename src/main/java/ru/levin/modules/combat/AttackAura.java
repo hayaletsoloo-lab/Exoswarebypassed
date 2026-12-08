@@ -260,7 +260,8 @@ public class AttackAura extends Function {
         private void handleAttackAndRotation(LivingEntity t) {
         float currYaw = Manager.ROTATION.getYaw();
         float currPitch = Manager.ROTATION.getPitch();
-                    boolean canAttackNow = shouldAttack(t);
+
+        boolean canAttackNow = shouldAttack(t);
         boolean passRay = !raycast.get() || RayTraceUtil.getMouseOver(t, currYaw, currPitch, distance.get().floatValue()) == t;
         boolean noPotion = !Manager.FUNCTION_MANAGER.autoPotion.isActivePotion;
 
@@ -652,12 +653,14 @@ public class AttackAura extends Function {
             mc.interactionManager.stopUsingItem(mc.player);
         }
 
-        if (sprintreset.is("None") && setting.get("Только критами")
-                && !mc.player.isOnGround() && mc.player.fallDistance > 0.05f
-                && mc.player.isSprinting()) {
-            mc.player.setSprinting(false);
-                }
-                     if (sprintreset.is("Legit")) {
+        if (sprintreset.is("None") && setting.get("Только критами")) {
+            boolean falling = !mc.player.isOnGround()
+                    && mc.player.getVelocity().y < -0.08
+                    && mc.player.fallDistance > 0.0f;
+            if (!falling) return;
+        }
+
+        if (sprintreset.is("Legit")) {
             if (mc.player.isSprinting()) {
                 mc.player.setSprinting(false);
             }
@@ -720,7 +723,7 @@ public class AttackAura extends Function {
                 || (mc.player.isInFluid() && !mc.options.jumpKey.isPressed())
                 || MoveUtil.isInWeb();
 
-        boolean fallingCrit = !mc.player.isOnGround() && mc.player.fallDistance > 0.05f;
+        boolean fallingCrit = !mc.player.isOnGround() && mc.player.fallDistance > 0.0f;
         boolean needSpace = onlySpaceCritical.get()
                 && mc.player.isOnGround()
                 && mc.options.jumpKey.isPressed();

@@ -7,6 +7,7 @@ import ru.levin.manager.ClientManager;
 import ru.levin.manager.Manager;
 import ru.levin.modules.Function;
 import ru.levin.modules.FunctionAnnotation;
+import ru.levin.manager.apiManager.ClientAPI;
 import ru.levin.modules.Type;
 
 import java.util.Map;
@@ -14,6 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+private ClientAPI clientAPI;
 @FunctionAnnotation(name = "Globals", type = Type.Misc)
 public class Globals extends Function {
 

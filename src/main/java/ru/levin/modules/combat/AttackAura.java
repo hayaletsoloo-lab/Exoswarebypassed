@@ -12,7 +12,6 @@ import net.minecraft.entity.passive.VillagerEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
-import net.minecraft.network.packet.c2s.play.CloseHandledScreenC2SPacket;
 import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.Hand;
@@ -259,7 +258,7 @@ public class AttackAura extends Function {
         return list.get(0);
     }
 
-        private void handleAttackAndRotation(LivingEntity t) {
+    private void handleAttackAndRotation(LivingEntity t) {
         float currYaw = Manager.ROTATION.getYaw();
         float currPitch = Manager.ROTATION.getPitch();
 
@@ -276,21 +275,24 @@ public class AttackAura extends Function {
             aimDrift.setTarget(t);
             boolean isSwinging = canAttackNow && passRay && noPotion;
 
-            Vec3d driftPos = aimDrift.getDriftPosition(t, isSwinging);
+            // Sadece hedef govdesine odaklan (kafa veya ayaga kaymadan)
+            Vec3d torsoPos = t.getPos().add(0.0, t.getHeight() * 0.52, 0.0);
 
             Vec3d eyePos = mc.player.getEyePos();
-            double dx = driftPos.x - eyePos.x;
-            double dy = driftPos.y - eyePos.y;
-            double dz = driftPos.z - eyePos.z;
+            double dx = torsoPos.x - eyePos.x;
+            double dy = torsoPos.y - eyePos.y;
+            double dz = torsoPos.z - eyePos.z;
             double hDist = Math.sqrt(dx * dx + dz * dz);
 
             float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
             float pitch = (float) -Math.toDegrees(Math.atan2(dy, hDist));
+            pitch = MathHelper.clamp(pitch, -45.0f, 45.0f);
 
-            float randomYawSpeed = 40f + (float) (Math.random() * 10f);
-            float randomPitchSpeed = 3.0f + (float) (Math.random() * 3.0f);
+            // Daha yavas donus ve 2.0 - 3.0 arasi kontrollu pitch hizi
+            float slowYawSpeed = 18.0f + (float) (Math.random() * 6.0f);
+            float controlledPitchSpeed = 2.0f + (float) (Math.random() * 1.0f);
 
-            Manager.ROTATION.setSmooth(yaw, pitch, 1.6f, randomYawSpeed, randomPitchSpeed, true);
+            Manager.ROTATION.setSmooth(yaw, pitch, 1.4f, slowYawSpeed, controlledPitchSpeed, true);
 
             if (isSwinging) {
                 attackTarget(mc.player);
@@ -403,7 +405,7 @@ public class AttackAura extends Function {
                 float pitchDiff = rot.x - headPitch;
 
                 headYaw += MathHelper.clamp(yawDiff, -50, 50);
-                headPitch = MathHelper.clamp(pitchDiff, -50, 50);
+                headPitch = MathHelper.clamp(headPitch + pitchStep(pitchDiff, 50), -90f, 90f);
 
                 headRotation = new Vec2f(
                         rot.x + randomPitchOffset,
@@ -487,6 +489,10 @@ public class AttackAura extends Function {
         setRotation(t, true);
     }
 
+    private float pitchStep(float diff, float limit) {
+        return MathHelper.clamp(diff, -limit, limit);
+    }
+
     private void setRotation(LivingEntity entity, boolean applyGcd) {
         Vec3d tp = predictPos(entity);
         double dx = tp.x - mc.player.getX();
@@ -545,7 +551,7 @@ public class AttackAura extends Function {
         Manager.ROTATION.set(ny, np);
     }
 
-        private void funtime(LivingEntity entity) {
+    private void funtime(LivingEntity entity) {
         Vec3d eye = mc.player.getEyePos();
         Vec3d base = entity.getPos();
 
@@ -652,8 +658,12 @@ public class AttackAura extends Function {
         }
 
         if (sprintreset.is("Legit")) {
-            if (mc.player.isSprinting() || canAttack()) {
-                if (mc.player.isSprinting()) return;
+            if (mc.player.isSprinting()) {
+                mc.player.setSprinting(false);
+            }
+            if (mc.player.isOnGround() && !mc.player.isGliding()) {
+                Vec3d vel = mc.player.getVelocity();
+                mc.player.setVelocity(vel.x * 0.72, vel.y, vel.z * 0.72);
             }
         }
 

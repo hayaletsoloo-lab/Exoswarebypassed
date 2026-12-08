@@ -68,8 +68,7 @@ public class FunctionManager {
     public final SelfTrap selfTrap;
     public final AutoTotem autoTotem;
     public final BlockHighLight blockHighLight;
-    //public final KTLeave ktLeave;
-    //public final MaceExploit maceExploit;
+
     public FunctionManager() {
         functions.addAll(Arrays.asList(
                 //Combat
@@ -101,7 +100,7 @@ public class FunctionManager {
                 new RWHelper(),
                 new AutoDuel(),
                 new AutoDuelBot(),
-                new DiscordRCP(),
+                // new DiscordRCP(),  <--- ANDROID CRASH FIX: Kütüphane olmadığı için devre dışı bırakıldı
                 globals = new Globals(),
                 irc = new IRC(),
                 nameProtect = new NameProtect(),
@@ -146,8 +145,6 @@ public class FunctionManager {
                 new EnderChestExploit(),
                 new InvseeExploit(),
                 new RegionExploit(),
-      //          maceExploit = new MaceExploit(),
-           //     new GodMode(),
                 //Render
                 clickGUI = new ClickGUI(),
                 hud = new HUD(),
@@ -156,7 +153,6 @@ public class FunctionManager {
                 aspectRatio = new AspectRatio(),
                 crossHair = new CrossHair(),
                 fullBright = new FullBright(),
-           //     new ShulkerPreview(),
                 customWorld = new World(),
                 noRender = new NoRender(),
                 blockESP = new BlockESP(),
@@ -174,12 +170,9 @@ public class FunctionManager {
                 new Particles(),
                 new TargetESP(),
                 new TPLoot(),
-           //     ktLeave = new KTLeave(),
                 littleSnickers = new LittleSnickers()
         ));
     }
-
-
 
     public List<Function> getFunctions() {
         return functions;
@@ -191,7 +184,6 @@ public class FunctionManager {
             if (function.getCategory() == category) {
                 functions.add(function);
             }
-
         }
         return functions;
     }

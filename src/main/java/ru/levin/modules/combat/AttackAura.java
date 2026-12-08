@@ -101,6 +101,10 @@ public class AttackAura extends Function {
     private long cpsLimit = 0L;
     private long lastHitMs = 0L;
     private int preSprintTicks = 0;
+    private int shieldBreakState = 0;
+    private int shieldBreakTick = 0;
+    private int originalSlot = -1;
+    private int axeSlot = -1;
 
     private final AimDrift aimDrift = new AimDrift();
 
@@ -304,7 +308,7 @@ public class AttackAura extends Function {
 
                     float yawDiff = MathHelper.wrapDegrees(centerYaw - bodyYaw);
                     float pitchDiff = centerPitch - bodyPitch;
-
+    
                     float yawStep = MathHelper.clamp(yawDiff, -45, 45);
                     float pitchStep = MathHelper.clamp(pitchDiff, -45, 45);
 
@@ -638,53 +642,70 @@ public class AttackAura extends Function {
     }
 
     public void attackTarget(PlayerEntity player) {
-        boolean sprintStop = false;
-        boolean canStartSprint = mc.player.input.movementForward > 0
-                && !mc.player.hasStatusEffect(StatusEffects.BLINDNESS)
-                && !mc.player.isGliding()
-                && !mc.player.isUsingItem()
-                && !mc.player.horizontalCollision
-                && mc.player.getHungerManager().getFoodLevel() > 6
-                && !mc.player.isSneaking();
+    boolean sprintStop = false;
+    boolean canStartSprint = mc.player.input.movementForward > 0
+            && !mc.player.hasStatusEffect(StatusEffects.BLINDNESS)
+            && !mc.player.isGliding()
+            && !mc.player.isUsingItem()
+            && !mc.player.horizontalCollision
+            && mc.player.getHungerManager().getFoodLevel() > 6
+            && !mc.player.isSneaking();
 
-        if (setting.get("Отжим щита") && mc.player.isBlocking()) {
-            mc.interactionManager.stopUsingItem(mc.player);
-        }
+    if (setting.get("Отжим щита") && mc.player.isBlocking()) {
+        mc.interactionManager.stopUsingItem(mc.player);
+    }
 
-        if (sprintreset.is("Legit")) {
-            if (mc.player.isSprinting() || canAttack()) {
-                if (mc.player.isSprinting()) return;
-            }
-        }
-
-        if (sprintreset.is("Rage")) {
-            if (((ClientPlayerEntityAccessor) mc.player).getLastSprinting()) {
-                mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
-                mc.player.setSprinting(false);
-                sprintStop = true;
-            }
-        }
-
-        cpsLimit = System.currentTimeMillis() + 500L;
-
-        mc.interactionManager.attackEntity(player, target);
-        mc.player.swingHand(MAIN_HAND);
-
-        ElytraTarget elytraTarget = Manager.FUNCTION_MANAGER.elytraTarget;
-        if (elytraTarget.mode.is("Продвинутый")) {
-            elytraTarget.trueFireWork = true;
-            if (elytraTarget.prefer.get()) elytraTarget.nextPhase(target);
-        }
-
-        if (setting.get("Ломать щит")) shieldBreaker(false);
-
-        if (sprintreset.is("Rage") && sprintStop && canStartSprint) {
-            if (((ClientPlayerEntityAccessor) mc.player).getLastSprinting()) {
-                mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.START_SPRINTING));
-                mc.player.setSprinting(true);
-            }
+    if (sprintreset.is("Legit")) {
+        if (mc.player.isSprinting() || canAttack()) {
+            if (mc.player.isSprinting()) return;
         }
     }
+
+    if (sprintreset.is("Rage")) {
+        if (((ClientPlayerEntityAccessor) mc.player).getLastSprinting()) {
+            mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
+            mc.player.setSprinting(false);
+            sprintStop = true;
+        }
+    }
+
+    cpsLimit = System.currentTimeMillis() + 500L;
+
+    // --- YENİ BYPASSLI KALKAN KIRMA ---
+    if (setting.get("Ломать щит") && shieldBreakState > 0) {
+        handleShieldBreak();
+        return;
+    }
+
+    if (setting.get("Ломать щит") && shouldBreakShield(player)) {
+        axeSlot = InventoryUtil.getAxe().slot();
+        originalSlot = mc.player.getInventory().selectedSlot;
+        
+        if (axeSlot != -1) {
+            shieldBreakState = 1;
+            shieldBreakTick = 0;
+            handleShieldBreak();
+            return;
+        }
+    }
+
+    // Normal Vuruş
+    mc.interactionManager.attackEntity(player, target);
+    mc.player.swingHand(MAIN_HAND);
+
+    ElytraTarget elytraTarget = Manager.FUNCTION_MANAGER.elytraTarget;
+    if (elytraTarget.mode.is("Продвинутый")) {
+        elytraTarget.trueFireWork = true;
+        if (elytraTarget.prefer.get()) elytraTarget.nextPhase(target);
+    }
+
+    if (sprintreset.is("Rage") && sprintStop && canStartSprint) {
+        if (((ClientPlayerEntityAccessor) mc.player).getLastSprinting()) {
+            mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.START_SPRINTING));
+            mc.player.setSprinting(true);
+        }
+    }
+}
 
     private boolean shouldAttack(LivingEntity e) {
         if (e == null || cpsLimit > System.currentTimeMillis()) return false;
@@ -720,29 +741,52 @@ public class AttackAura extends Function {
         return true;
     }
 
-    private boolean shieldBreaker(boolean instant) {
-        int axeSlot = InventoryUtil.getAxe().slot();
-        if (axeSlot == -1) return false;
-        if (!(target instanceof PlayerEntity)) return false;
-        if (!((PlayerEntity) target).isUsingItem() && !instant) return false;
-        if (((PlayerEntity) target).getOffHandStack().getItem() != Items.SHIELD
-                && ((PlayerEntity) target).getMainHandStack().getItem() != Items.SHIELD) return false;
+    private boolean shouldBreakShield(PlayerEntity player) {
+    return (player.isUsingItem() && (player.getOffHandStack().getItem() == Items.SHIELD || player.getMainHandStack().getItem() == Items.SHIELD));
+}
 
-        if (axeSlot >= 9) {
-            mc.interactionManager.clickSlot(mc.player.currentScreenHandler.syncId, axeSlot, mc.player.getInventory().selectedSlot, SlotActionType.SWAP, mc.player);
-            mc.getNetworkHandler().sendPacket(new CloseHandledScreenC2SPacket(mc.player.currentScreenHandler.syncId));
-            mc.interactionManager.attackEntity(mc.player, target);
-            mc.player.swingHand(Hand.MAIN_HAND);
-            mc.interactionManager.clickSlot(mc.player.currentScreenHandler.syncId, axeSlot, mc.player.getInventory().selectedSlot, SlotActionType.SWAP, mc.player);
-            mc.getNetworkHandler().sendPacket(new CloseHandledScreenC2SPacket(mc.player.currentScreenHandler.syncId));
-        } else {
-            mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(axeSlot));
-            mc.interactionManager.attackEntity(mc.player, target);
-            mc.player.swingHand(Hand.MAIN_HAND);
-            mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(mc.player.getInventory().selectedSlot));
-        }
-        return true;
+private void handleShieldBreak() {
+    shieldBreakTick++;
+
+    switch (shieldBreakState) {
+        case 1: // 1. Tick: Baltayı eline al
+            if (axeSlot >= 0 && axeSlot <= 8) {
+                mc.player.getInventory().selectedSlot = axeSlot;
+                mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(axeSlot));
+            } else {
+                mc.interactionManager.clickSlot(mc.player.currentScreenHandler.syncId, axeSlot, mc.player.getInventory().selectedSlot, SlotActionType.SWAP, mc.player);
+                mc.getNetworkHandler().sendPacket(new CloseHandledScreenC2SPacket(mc.player.currentScreenHandler.syncId));
+            }
+            shieldBreakState = 2;
+            shieldBreakTick = 0;
+            break;
+
+        case 2: // 2 Tick bekle ve vur
+            if (shieldBreakTick >= 2) {
+                mc.interactionManager.attackEntity(mc.player, target);
+                mc.player.swingHand(Hand.MAIN_HAND);
+                shieldBreakState = 3;
+                shieldBreakTick = 0;
+            }
+            break;
+
+        case 3: // 2 Tick bekle ve kılıca geri dön
+            if (shieldBreakTick >= 2) {
+                if (originalSlot != -1) {
+                    if (originalSlot >= 0 && originalSlot <= 8) {
+                        mc.player.getInventory().selectedSlot = originalSlot;
+                        mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(originalSlot));
+                    } else {
+                        mc.interactionManager.clickSlot(mc.player.currentScreenHandler.syncId, originalSlot, mc.player.getInventory().selectedSlot, SlotActionType.SWAP, mc.player);
+                        mc.getNetworkHandler().sendPacket(new CloseHandledScreenC2SPacket(mc.player.currentScreenHandler.syncId));
+                    }
+                }
+                shieldBreakState = 0;
+                shieldBreakTick = 0;
+            }
+            break;
     }
+}
 
     private Vec3d predictPos(LivingEntity e) {
         Vec3d p = e.getPos();

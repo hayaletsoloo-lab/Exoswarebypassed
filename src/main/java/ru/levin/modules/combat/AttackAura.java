@@ -41,6 +41,7 @@ import ru.levin.util.move.MoveUtil;
 import ru.levin.util.player.AuraUtil;
 import ru.levin.util.player.InventoryUtil;
 import ru.levin.util.vector.VectorUtil;
+import ru.levin.modules.combat.rotation.AimDrift;
 
 import java.util.*;
 
@@ -51,16 +52,17 @@ import static net.minecraft.util.Hand.MAIN_HAND;
 public class AttackAura extends Function {
 
     private final ModeSetting mode = new ModeSetting("Мод",
-            "ReallyWorld",
-            "ReallyWorld",
-            "HollyWorld",
-            "FunTime",
-            "SpookyTime",
-            "Snap",
-            "KoopinAc",
-            "LonyGrief",
-            "1.8.8"
-    );
+        "AimDrift", // Varsayılan mod yapalım
+        "AimDrift", // Yeni modumuz
+        "ReallyWorld",
+        "HollyWorld",
+        "FunTime",
+        "SpookyTime",
+        "Snap",
+        "KoopinAc",
+        "LonyGrief",
+        "1.8.8"
+);
 
     private final MultiSetting targets = new MultiSetting(
             "Цели",
@@ -99,6 +101,8 @@ public class AttackAura extends Function {
     private long cpsLimit = 0L;
     private long lastHitMs = 0L;
     private int preSprintTicks = 0;
+
+    private final AimDrift aimDrift = new AimDrift();
 
     public AttackAura() {
         addSettings(
@@ -254,6 +258,29 @@ public class AttackAura extends Function {
         if (handleElytraRotation(t)) {
             if (canAttackNow && passRay && noPotion) attackTarget(mc.player);
             return;
+        }
+
+        if (mode.is("AimDrift")) {
+    aimDrift.setTarget(t);
+    boolean isSwinging = canAttackNow && passRay && noPotion;
+    
+    Vec3d driftPos = aimDrift.getDriftPosition(t, isSwinging);
+    
+    Vec3d eyePos = mc.player.getEyePos();
+    double dx = driftPos.x - eyePos.x;
+    double dy = driftPos.y - eyePos.y;
+    double dz = driftPos.z - eyePos.z;
+    double hDist = Math.sqrt(dx * dx + dz * dz);
+    
+    float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
+    float pitch = (float) -Math.toDegrees(Math.atan2(dy, hDist));
+    
+    Manager.ROTATION.setSmooth(yaw, pitch, 1.2f, 180f, 15f, true);
+    
+    if (isSwinging) {
+        attackTarget(mc.player);
+    }
+    return;
         }
 
         if (mode.is("KoopinAc") || mode.is("1.8.8")) {

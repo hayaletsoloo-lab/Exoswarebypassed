@@ -5,6 +5,7 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import ru.levin.events.Event;
 import ru.levin.events.impl.EventPacket;
+import ru.levin.events.impl.EventUpdate;
 import ru.levin.modules.Function;
 import ru.levin.modules.FunctionAnnotation;
 import ru.levin.modules.Type;
@@ -18,13 +19,13 @@ import java.util.concurrent.ThreadLocalRandom;
     name = "Velocity",
     keywords = {"AKB", "AntiKnockBack", "JumpReset"},
     type = Type.Combat,
-    desc = "Geri tepmeyi daha erken ve kontrollu jump reset ile dengeler"
+    desc = "Geri tepmeyi kontrollu jump reset ile dengeler"
 )
 public class Velocity extends Function {
 
     public ModeSetting mode = new ModeSetting("Тип", "SmartJump", "SmartJump", "JumpReset", "Cancel");
-    public SliderSetting jumpChance = new SliderSetting("Шанс прыжка", 90.0f, 10.0f, 100.0f, 5.0f);
-    public SliderSetting dampFactor = new SliderSetting("Смягчение", 0.85f, 0.50f, 1.0f, 0.05f);
+    public SliderSetting jumpChance = new SliderSetting("Шанс прыжка", 90.0, 10.0, 100.0, 5.0);
+    public SliderSetting dampFactor = new SliderSetting("Смягчение", 0.85, 0.50, 1.0, 0.05);
     public BooleanSetting onlySprint = new BooleanSetting("Только при спринте", false);
 
     private boolean pendingJump = false;
@@ -37,6 +38,24 @@ public class Velocity extends Function {
         super.onDisable();
     }
 
+    // --- Kendi yardimci metotlarin ---
+
+    private boolean isSprintOnlyEnabled() {
+        return onlySprint.get();
+    }
+
+    private double getJumpChanceValue() {
+        return MathHelper.clamp(jumpChance.get().doubleValue(), jumpChance.getMin(), jumpChance.getMax());
+    }
+
+    private double getDampFactorValue() {
+        return MathHelper.clamp(dampFactor.get().doubleValue(), dampFactor.getMin(), dampFactor.getMax());
+    }
+
+    private boolean isTickEvent(Event event) {
+        return event instanceof EventUpdate;
+    }
+
     private boolean canPerformJump() {
         if (mc.player == null || mc.world == null) {
             return false;
@@ -46,7 +65,40 @@ public class Velocity extends Function {
             && !mc.player.isInLava()
             && !mc.player.isClimbing()
             && !mc.player.hasVehicle()
-            && (!onlySprint.isEnabled() || mc.player.isSprinting());
+            && (!isSprintOnlyEnabled() || mc.player.isSprinting());
+    }
+
+    private void handleVelocityPacket(EntityVelocityUpdateS2CPacket packet, EventPacket eventPacket) {
+        if (packet.getEntityId() != mc.player.getId()) {
+            return;
+        }
+
+        if (mode.is("Cancel")) {
+            eventPacket.setCancel(true);
+            return;
+        }
+
+        if (canPerformJump()) {
+            double roll = ThreadLocalRandom.current().nextDouble(0.0, 100.0);
+            if (roll <= getJumpChanceValue()) {
+                pendingJump = true;
+                velocityTicksLeft = mode.is("SmartJump") ? 2 : 1;
+            }
+        }
+    }
+
+    private void applyJumpAndDamp() {
+        if (pendingJump && canPerformJump()) {
+            mc.player.jump();
+            pendingJump = false;
+        }
+
+        if (mode.is("SmartJump") && velocityTicksLeft > 0) {
+            Vec3d vel = mc.player.getVelocity();
+            double factor = MathHelper.clamp(getDampFactorValue(), 0.50, 1.0);
+            mc.player.setVelocity(vel.x * factor, vel.y, vel.z * factor);
+            velocityTicksLeft--;
+        }
     }
 
     @Override
@@ -56,39 +108,15 @@ public class Velocity extends Function {
         }
 
         if (event instanceof EventPacket eventPacket) {
-            if (eventPacket.getPacket() instanceof EntityVelocityUpdateS2CPacket packet) {
-                if (packet.getEntityId() != mc.player.getId()) {
-                    return;
-                }
-
-                if (mode.is("Cancel")) {
-                    eventPacket.setCancel(true);
-                    return;
-                }
-
-                if (canPerformJump()) {
-                    double roll = ThreadLocalRandom.current().nextDouble(0.0, 100.0);
-                    if (roll <= jumpChance.getValue()) {
-                        pendingJump = true;
-                        velocityTicksLeft = mode.is("SmartJump") ? 2 : 1;
-                    }
-                }
+            if (eventPacket.isReceivePacket()
+                && eventPacket.getPacket() instanceof EntityVelocityUpdateS2CPacket packet) {
+                handleVelocityPacket(packet, eventPacket);
             }
+            return;
         }
 
-        // Projenizdeki tick/hareket event sinifina gore bu blogu baglayin:
-        if (event.isCancelable()) {
-            if (pendingJump && canPerformJump()) {
-                mc.player.jump();
-                pendingJump = false;
-            }
-
-            if (mode.is("SmartJump") && velocityTicksLeft > 0) {
-                Vec3d vel = mc.player.getVelocity();
-                double factor = MathHelper.clamp(dampFactor.getValue(), 0.50, 1.0);
-                mc.player.setVelocity(vel.x * factor, vel.y, vel.z * factor);
-                velocityTicksLeft--;
-            }
+        if (isTickEvent(event)) {
+            applyJumpAndDamp();
         }
     }
 }

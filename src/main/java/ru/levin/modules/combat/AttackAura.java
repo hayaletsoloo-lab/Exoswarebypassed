@@ -650,6 +650,12 @@ public class AttackAura extends Function {
             mc.interactionManager.stopUsingItem(mc.player);
         }
 
+     if (sprintreset.is("None") && setting.get("Только критами")
+                && !mc.player.isOnGround() && mc.player.fallDistance > 0.05f
+                && mc.player.isSprinting()) {
+            mc.player.setSprinting(false);
+        }
+        
         if (sprintreset.is("Rage")) {
             if (((ClientPlayerEntityAccessor) mc.player).getLastSprinting()) {
                 mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
@@ -674,12 +680,7 @@ public class AttackAura extends Function {
             elytraTarget.trueFireWork = true;
             if (elytraTarget.prefer.get()) elytraTarget.nextPhase(target);
         }
-        if (sprintreset.is("None") && setting.get("Только критами")
-                && !mc.player.isOnGround() && mc.player.fallDistance > 0.05f
-                && mc.player.isSprinting()) {
-            mc.player.setSprinting(false);
-        }
-    
+    }
     private boolean shouldAttack(LivingEntity e) {
         if (e == null || cpsLimit > System.currentTimeMillis()) return false;
         if (AuraUtil.getDistance(e) > distance.get().doubleValue()) return false;
@@ -687,7 +688,7 @@ public class AttackAura extends Function {
     }
 
     private boolean canAttack() {
-        if (noAttackIfEat.get() && mc.player.isUsingItem() && !mc.player.getActiveItem().isOf(Items.SHIELD)) return false;
+        if (noAttackIfEat.            get() && mc.player.isUsingItem() && !mc.player.getActiveItem().isOf(Items.SHIELD)) return false;
 
         if (System.currentTimeMillis() < cpsLimit
                 || (!(mc.player.getMainHandStack().isOf(Items.MACE))

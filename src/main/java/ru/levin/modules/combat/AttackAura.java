@@ -724,31 +724,48 @@ public class AttackAura extends Function {
         return true;
     }
 
-    private boolean shouldBreakShield() {
-        if (!(target instanceof PlayerEntity targetPlayer)) return false;
-        return targetPlayer.isUsingItem()
-                && (targetPlayer.getOffHandStack().isOf(Items.SHIELD)
-                || targetPlayer.getMainHandStack().isOf(Items.SHIELD));
-    }
+   private boolean shouldBreakShield(PlayerEntity player) {
+    if (player == null || !player.isAlive()) return false;
+    boolean holdingShield = player.getOffHandStack().isOf(Items.SHIELD)
+            || player.getMainHandStack().isOf(Items.SHIELD);
+    return holdingShield && (player.isUsingItem() || player.isBlocking());
+}
 
-    private void manipulatorShieldBreak() {
-        if (!(target instanceof PlayerEntity targetPlayer)) return;
-        int axeSlot = InventoryUtil.getAxe().slot();
-        if (axeSlot == -1) return;
+private boolean shieldBreaker(PlayerEntity player) {
+    if (mc.player == null || mc.interactionManager == null || mc.getNetworkHandler() == null) return false;
+    if (!shouldBreakShield(player)) return false;
 
-        int originalSlot = mc.player.getInventory().selectedSlot;
+    int axeSlot = InventoryUtil.getAxe().slot();
+    if (axeSlot == -1) return false;
 
+    int originalSlot = mc.player.getInventory().selectedSlot;
+    LivingEntity attackEntityTarget = (target != null && target.isAlive()) ? target : player;
+
+    if (axeSlot < 9) {
         if (axeSlot != originalSlot) {
-            mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(axeSlot));
-            mc.interactionManager.attackEntity(mc.player, targetPlayer);
-            mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(originalSlot));
+            mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(axeSlot));
+            mc.interactionManager.attackEntity(mc.player, attackEntityTarget);
             mc.player.swingHand(Hand.MAIN_HAND);
+            mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(originalSlot));
             mc.player.resetLastAttackedTicks();
         } else {
-            mc.interactionManager.attackEntity(mc.player, targetPlayer);
+            mc.interactionManager.attackEntity(mc.player, attackEntityTarget);
             mc.player.swingHand(Hand.MAIN_HAND);
         }
+        return true;
     }
+
+    // Envanter slotu (9-35) ise SWAP ile gecici alip geri birak
+    int syncId = mc.player.currentScreenHandler.syncId;
+    int containerSlot = axeSlot < 36 ? axeSlot : axeSlot;
+    mc.interactionManager.clickSlot(syncId, containerSlot, originalSlot, SlotActionType.SWAP, mc.player);
+    mc.interactionManager.attackEntity(mc.player, attackEntityTarget);
+    mc.player.swingHand(Hand.MAIN_HAND);
+    mc.interactionManager.clickSlot(syncId, containerSlot, originalSlot, SlotActionType.SWAP, mc.player);
+    mc.player.resetLastAttackedTicks();
+    return true;
+}
+
 
     private Vec3d predictPos(LivingEntity e) {
         Vec3d p = e.getPos();

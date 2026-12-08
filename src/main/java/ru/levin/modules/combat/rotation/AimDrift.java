@@ -1,19 +1,23 @@
 package ru.levin.modules.combat.rotation;
 
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import java.util.Random;
 
 public class AimDrift {
-    // Gövde sınırları (Kafaya asla çıkmaz, karın ile göğüs arası)
-    private static final float VERTICAL_CENTRE = 0.68f; 
-    private static final float VERTICAL_VARIANCE = 0.15f; 
+    // Gövde sınırları (Kafaya ve yere taşmayı sınırlamak için)
+    private static final float VERTICAL_CENTRE = 0.68f;
+    private static final float VERTICAL_VARIANCE = 0.15f;
+    private static final float MIN_VERTICAL = 0.25f;
+    private static final float MAX_VERTICAL = 0.85f;
+    private static final float HORIZONTAL_SPREAD = 0.25f;
 
     private LivingEntity target;
-    private final float[] px = new float[4];
-    private final float[] py = new float[4];
-    private final float[] pz = new float[4];
-    
+    private float targetX = 0f;
+    private float targetY = VERTICAL_CENTRE;
+    private float targetZ = 0f;
+
     // Yumuşak geçiş (LERP) için mevcut noktalar
     private float curX = 0f;
     private float curY = VERTICAL_CENTRE;
@@ -42,30 +46,29 @@ public class AimDrift {
     }
 
     private void updateTargets() {
-        // Gauss dağılımı ile insansı rastgelelik (Grim/Intave testlerinden geçer)
-        px[0] = (float) (random.nextGaussian() * 0.25f); 
-        py[0] = VERTICAL_CENTRE + (float) (random.nextGaussian() * VERTICAL_VARIANCE);
-        pz[0] = (float) (random.nextGaussian() * 0.25f);
+        // Gauss dağılımı ile insansı sapma ve gövde içi dikey sınırlandırma
+        targetX = (float) (random.nextGaussian() * HORIZONTAL_SPREAD);
+        float rawY = VERTICAL_CENTRE + (float) (random.nextGaussian() * VERTICAL_VARIANCE);
+        targetY = MathHelper.clamp(rawY, MIN_VERTICAL, MAX_VERTICAL);
+        targetZ = (float) (random.nextGaussian() * HORIZONTAL_SPREAD);
     }
 
     public Vec3d getDriftPosition(LivingEntity entity, boolean isSwinging) {
         if (entity == null) return Vec3d.ZERO;
 
         tick++;
-        // Her 4 tick'te bir yeni bir hedef nokta belirle (Mikro hareketler)
         if (tick >= 4) {
             tick = 0;
             updateTargets();
         }
 
-        // Vuruş anında hızlıca göğse toparla, diğer zamanlarda yavaşça süzül
+        // Vuruş anında daha hızlı toparla, boşta daha yumuşak süzül
         float lerpSpeed = isSwinging ? 0.35f : 0.08f;
 
-        curX += (px[0] - curX) * lerpSpeed;
-        curY += (py[0] - curY) * lerpSpeed;
-        curZ += (pz[0] - curZ) * lerpSpeed;
+        curX += (targetX - curX) * lerpSpeed;
+        curY += (targetY - curY) * lerpSpeed;
+        curZ += (targetZ - curZ) * lerpSpeed;
 
-        // Hedefin hitbox boyutlarına göre pozisyonu ayarla
         double x = entity.getX() + (curX * entity.getWidth());
         double y = entity.getY() + (entity.getHeight() * curY);
         double z = entity.getZ() + (curZ * entity.getWidth());

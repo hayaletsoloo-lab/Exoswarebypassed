@@ -260,7 +260,7 @@ public class AttackAura extends Function {
             return;
         }
 
-        if (mode.is("AimDrift")) {
+       if (mode.is("AimDrift")) {
     aimDrift.setTarget(t);
     boolean isSwinging = canAttackNow && passRay && noPotion;
     
@@ -275,13 +275,21 @@ public class AttackAura extends Function {
     float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
     float pitch = (float) -Math.toDegrees(Math.atan2(dy, hDist));
     
-    Manager.ROTATION.setSmooth(yaw, pitch, 1.2f, 180f, 15f, true);
+    // --- SENİN İSTEDİĞİN AYARLAR (RASTGELE HIZLAR) ---
+    // Yaw hızı: 60 ile 75 arası rastgele
+    float randomYawSpeed = 60f + (float)(Math.random() * 75f);
+    
+    // Pitch hızı: 4.0 ile 8.0 arası rastgele
+    float randomPitchSpeed = 4.0f + (float)(Math.random() * 8.0f);
+    
+    // (yaw, pitch, smoothness, maxYawSpeed, maxPitchSpeed, applyGCD)
+    Manager.ROTATION.setSmooth(yaw, pitch, 1.5f, randomYawSpeed, randomPitchSpeed, true);
     
     if (isSwinging) {
         attackTarget(mc.player);
     }
     return;
-        }
+}
 
         if (mode.is("KoopinAc") || mode.is("1.8.8")) {
             koopinVector(t, true);

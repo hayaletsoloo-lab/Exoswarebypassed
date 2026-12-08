@@ -42,35 +42,32 @@ public class AimDrift {
     }
 
     private void updateTargets() {
-        // Gauss dağılımı ile insansı rastgelelik (Grim/Intave testlerinden geçer)
-        px[0] = (float) (random.nextGaussian() * 0.25f); 
-        py[0] = VERTICAL_CENTRE + (float) (random.nextGaussian() * VERTICAL_VARIANCE);
-        pz[0] = (float) (random.nextGaussian() * 0.25f);
+    // 0.25f çok fazlaydı, 0.08f yaptık. Kafa daha az savrulacak.
+    px[0] = (float) (random.nextGaussian() * 0.08f); 
+    py[0] = VERTICAL_CENTRE + (float) (random.nextGaussian() * 0.08f);
+    pz[0] = (float) (random.nextGaussian() * 0.08f);
+}
+
+public Vec3d getDriftPosition(LivingEntity entity, boolean isSwinging) {
+    if (entity == null) return Vec3d.ZERO;
+
+    tick++;
+    // 4 tick çok hızlıydı, 6 tick yaptık ki kamera sakinleşsin.
+    if (tick >= 6) {
+        tick = 0;
+        updateTargets();
     }
 
-    // İŞTE EKSİK OLAN METOT BURADA:
-    public Vec3d getDriftPosition(LivingEntity entity, boolean isSwinging) {
-        if (entity == null) return Vec3d.ZERO;
+    // LERP hızını artırdık. Kamera hedef noktaya anında oturur, yaylanma yapmaz.
+    float lerpSpeed = isSwinging ? 0.6f : 0.3f;
 
-        tick++;
-        // Her 4 tick'te bir yeni bir hedef nokta belirle (Mikro hareketler)
-        if (tick >= 4) {
-            tick = 0;
-            updateTargets();
-        }
+    curX += (px[0] - curX) * lerpSpeed;
+    curY += (py[0] - curY) * lerpSpeed;
+    curZ += (pz[0] - curZ) * lerpSpeed;
 
-        // Vuruş anında hızlıca göğse toparla, diğer zamanlarda yavaşça süzül
-        float lerpSpeed = isSwinging ? 0.35f : 0.08f;
+    double x = entity.getX() + (curX * entity.getWidth());
+    double y = entity.getY() + (entity.getHeight() * curY);
+    double z = entity.getZ() + (curZ * entity.getWidth());
 
-        curX += (px[0] - curX) * lerpSpeed;
-        curY += (py[0] - curY) * lerpSpeed;
-        curZ += (pz[0] - curZ) * lerpSpeed;
-
-        // Hedefin hitbox boyutlarına göre pozisyonu ayarla
-        double x = entity.getX() + (curX * entity.getWidth());
-        double y = entity.getY() + (entity.getHeight() * curY);
-        double z = entity.getZ() + (curZ * entity.getWidth());
-
-        return new Vec3d(x, y, z);
-    }
+    return new Vec3d(x, y, z);
 }

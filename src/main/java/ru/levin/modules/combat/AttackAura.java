@@ -674,15 +674,12 @@ public class AttackAura extends Function {
             elytraTarget.trueFireWork = true;
             if (elytraTarget.prefer.get()) elytraTarget.nextPhase(target);
         }
-
-        if (sprintreset.is("Rage") && sprintStop && canStartSprint) {
-            if (((ClientPlayerEntityAccessor) mc.player).getLastSprinting()) {
-                mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.START_SPRINTING));
-                mc.player.setSprinting(true);
-            }
+        if (sprintreset.is("None") && setting.get("Только критами")
+                && !mc.player.isOnGround() && mc.player.fallDistance > 0.05f
+                && mc.player.isSprinting()) {
+            mc.player.setSprinting(false);
         }
-    }
-
+    
     private boolean shouldAttack(LivingEntity e) {
         if (e == null || cpsLimit > System.currentTimeMillis()) return false;
         if (AuraUtil.getDistance(e) > distance.get().doubleValue()) return false;
@@ -707,7 +704,7 @@ public class AttackAura extends Function {
                 || (mc.player.isInFluid() && !mc.options.jumpKey.isPressed())
                 || MoveUtil.isInWeb();
 
-        boolean fallingCrit = !mc.player.isOnGround() && mc.player.fallDistance > 0.0f;
+        boolean fallingCrit = !mc.player.isOnGround() && mc.player.fallDistance > 0.05f;
         boolean needSpace = onlySpaceCritical.get()
                 && mc.player.isOnGround()
                 && mc.options.jumpKey.isPressed();

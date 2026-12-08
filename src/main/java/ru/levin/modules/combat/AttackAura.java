@@ -97,7 +97,7 @@ public class AttackAura extends Function {
 
     public final BooleanSetting correction = new BooleanSetting("Коррекция", true);
     public final ModeSetting correctionType = new ModeSetting(() -> correction.get(), "Тип коррекции", "Free", "Free", "Focus");
-    private final ModeSetting sprintreset = new ModeSetting("Тип спринта", "Rage", "Rage", "Legit", "None");
+    private final ModeSetting sprintreset = new ModeSetting("Тип спринта", "None", "Rage", "Legit", "None");
 
     public LivingEntity target = null;
     private long cpsLimit = 0L;
@@ -632,7 +632,7 @@ public class AttackAura extends Function {
     private boolean handleElytraRotation(LivingEntity t) {
         ElytraTarget ely = Manager.FUNCTION_MANAGER.elytraTarget;
         if (ely.state && mc.player.isGliding()) {
-            if (ely.mode.is("Продвинутый")) ely.overtakingElytra(t, false);
+            if (ely.mode.is("Gelismis")) ely.overtakingElytra(t, false);
             else ely.targetDefault(t, false);
             return true;
         }
@@ -651,6 +651,12 @@ public class AttackAura extends Function {
 
         if (setting.get("Отжим щита") && mc.player.isBlocking()) {
             mc.interactionManager.stopUsingItem(mc.player);
+        }
+
+        if (sprintreset.is("None") && setting.get("Только критами")
+                && !mc.player.isOnGround() && mc.player.fallDistance > 0.0f
+                && mc.player.isSprinting()) {
+            mc.player.setSprinting(false);
         }
 
         if (sprintreset.is("Legit")) {
@@ -679,7 +685,7 @@ public class AttackAura extends Function {
         mc.player.swingHand(MAIN_HAND);
 
         ElytraTarget elytraTarget = Manager.FUNCTION_MANAGER.elytraTarget;
-        if (elytraTarget.mode.is("Продвинутый")) {
+        if (elytraTarget.mode.is("Gelismis")) {
             elytraTarget.trueFireWork = true;
             if (elytraTarget.prefer.get()) elytraTarget.nextPhase(target);
         }
@@ -698,7 +704,7 @@ public class AttackAura extends Function {
         return canAttack();
     }
 
-       private boolean canAttack() {
+    private boolean canAttack() {
         if (noAttackIfEat.get() && mc.player.isUsingItem() && !mc.player.getActiveItem().isOf(Items.SHIELD)) return false;
 
         if (System.currentTimeMillis() < cpsLimit

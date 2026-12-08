@@ -303,7 +303,7 @@ public class AttackAura extends Function {
         if (mode.is("SpookyTime")) {
             if (mc.player == null) return;
 
-            if (target == null) {
+                        if (target == null) {
                 randomYawOffset = 0;
                 randomPitchOffset = 0;
                 float centerYaw = mc.player.getYaw();
@@ -337,7 +337,9 @@ public class AttackAura extends Function {
                     headPitch = MathHelper.clamp(headPitch + pitchStep, -90f, 90f);
                 }
                 return;
-            }
+                        }
+            
+                
 
             randomUpdateTicks++;
             if (randomUpdateTicks >= updateInterval) {

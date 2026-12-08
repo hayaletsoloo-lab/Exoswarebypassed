@@ -103,6 +103,7 @@ public class AttackAura extends Function {
     private long cpsLimit = 0L;
     private long lastHitMs = 0L;
     private int preSprintTicks = 0;
+    private boolean blockInput = false;
 
     private final AimDrift aimDrift = new AimDrift();
 
@@ -157,6 +158,11 @@ public class AttackAura extends Function {
         }
 
         if (event instanceof EventKeyBoard e) {
+            if (sprintreset.is("None") && blockInput) {
+                e.setMovementForward(0f);
+                e.setMovementStrafe(0f);
+                e.setSprint(false);
+            }
             if (correction.get() && correctionType.is("Free")) {
                 MoveUtil.fixMovement(e, Manager.FUNCTION_MANAGER.autoPotion.isActivePotion ? Manager.ROTATION.getPitch() : Manager.ROTATION.getYaw());
             }
@@ -171,6 +177,8 @@ public class AttackAura extends Function {
         }
 
         if (event instanceof EventUpdate) {
+            blockInput = false; // her tick başında sıfırla, attackTarget set edecek
+
             if (target == null || !isValidTarget(target)) {
                 target = findTarget();
             }
@@ -655,10 +663,8 @@ public class AttackAura extends Function {
             mc.interactionManager.stopUsingItem(mc.player);
         }
 
-        if (sprintreset.is("None") && setting.get("Только критами")
-                && !mc.player.isOnGround() && mc.player.fallDistance > 0.0f
-                && mc.player.isSprinting()) {
-            mc.player.setSprinting(false);
+        if (sprintreset.is("None") && setting.get("Только критами")) {
+            blockInput = true;  // vurma anında input kes
         }
 
         if (sprintreset.is("Legit")) {

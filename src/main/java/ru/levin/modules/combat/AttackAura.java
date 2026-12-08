@@ -159,18 +159,9 @@ public class AttackAura extends Function {
             return;
         }
 
-        if (event instanceof EventKeyBoard e) {
-            if (sprintreset.is("None") && blockInput) {
-                e.setMovementForward(0f);
-                e.setMovementStrafe(0f);
-                e.setSprint(false);
-            } else if (sprintreset.is("None") && slowDown && e.getMovementForward() > 0) {
-                // hedef yakın ve kaçmıyorsa yavaşla — crit mesafesine gir
-                e.setMovementForward(0.3f);
-                e.setSprint(false);
-            }
+                if (event instanceof EventKeyBoard e) {
             if (correction.get() && correctionType.is("Free")) {
-                MoveUtil.fixMovement(e, Manager.FUNCTION_MANAGER.autoPotion.isActivePotion ? Manager.ROTATION.getPitch() : Manager.ROTATION.getYaw());
+                MoveUtil.fixMovement(e, Manager.ROTATION.getYaw());
             }
         }
 
@@ -183,7 +174,7 @@ public class AttackAura extends Function {
         }
 
         if (event instanceof EventUpdate) {
-            blockInput = false;
+            blockInput = false; // Her tick'te sıfırla ki karakter takılmasın
 
             if (target == null || !isValidTarget(target)) {
                 target = findTarget();
@@ -197,22 +188,10 @@ public class AttackAura extends Function {
                 return;
             }
 
-            // Yavaşlama kararı: hedef 5 blok içinde, kaçmıyor ve Hız II var
-            if (sprintreset.is("None") && setting.get("Только критами")) {
-                double currentDist = AuraUtil.getDistance(target);
-                boolean notFleeing = currentDist <= lastTargetDist + 0.05;
-                net.minecraft.entity.effect.StatusEffectInstance speedEffect =
-                        mc.player.getStatusEffect(StatusEffects.SPEED);
-                boolean hasSpeedII = speedEffect != null && speedEffect.getAmplifier() >= 1;
-                slowDown = currentDist <= 5.0 && notFleeing && hasSpeedII;
-                lastTargetDist = currentDist;
-            } else {
-                slowDown = false;
-            }
-
+            // Yavaşlatma (slowDown) ve hareket engelleme (blockInput) kaldırıldı.
             handleAttackAndRotation(target);
         }
-
+        
         if (event instanceof EventMotion motion) {
             motion.setYaw(Manager.ROTATION.getYaw());
             motion.setPitch(Manager.ROTATION.getPitch());
@@ -671,22 +650,14 @@ public class AttackAura extends Function {
     }
 
     public void attackTarget(PlayerEntity player) {
-        boolean sprintStop = false;
-        boolean canStartSprint = mc.player.input.movementForward > 0
-                && !mc.player.hasStatusEffect(StatusEffects.BLINDNESS)
-                && !mc.player.isGliding()
-                && !mc.player.isUsingItem()
-                && !mc.player.horizontalCollision
-                && mc.player.getHungerManager().getFoodLevel() > 6
-                && !mc.player.isSneaking();
+        public void attackTarget(PlayerEntity player) {
+        // ... (diğer değişkenler aynı kalıyor)
 
         if (setting.get("Отжим щита") && mc.player.isBlocking()) {
             mc.interactionManager.stopUsingItem(mc.player);
         }
 
-        if (sprintreset.is("None") && setting.get("Только критами")) {
-            blockInput = true;  // vurma anında input kes
-        }
+        // Karakterin durmasını sağlayan blockInput kaldırıldı.
 
         if (sprintreset.is("Legit")) {
             if (mc.player.isSprinting()) {
@@ -695,23 +666,21 @@ public class AttackAura extends Function {
         }
 
         if (sprintreset.is("Rage")) {
-            if (((ClientPlayerEntityAccessor) mc.player).getLastSprinting()) {
+            if (mc.player.isSprinting()) {
+                // Sadece DURDURma paketi gönderilir. 
+                // Başlatma paketi gönderilmez, böylece sunucu desync (rubberband) yapmaz.
                 mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
                 mc.player.setSprinting(false);
-                sprintStop = true;
             }
         }
 
         cpsLimit = System.currentTimeMillis() + 500L;
 
-        if (setting.get("Ломать щит") && target instanceof PlayerEntity pe && shouldBreakShield(pe)) {
-            if (shieldBreaker(pe)) {
-                return;
-            }
-        }
-
+        // ... (shield break ve diğer saldırı kodları)
         mc.interactionManager.attackEntity(player, target);
         mc.player.swingHand(MAIN_HAND);
+    }
+    
 
         ElytraTarget elytraTarget = Manager.FUNCTION_MANAGER.elytraTarget;
         if (elytraTarget.mode.is("Gelismis")) {

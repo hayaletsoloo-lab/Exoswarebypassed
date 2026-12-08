@@ -15,23 +15,27 @@ import ru.levin.modules.setting.SliderSetting;
 import ru.levin.util.player.InventoryUtil;
 import ru.levin.util.player.TimerUtil;
 
+import java.util.concurrent.ThreadLocalRandom;
+
 @SuppressWarnings("All")
 @FunctionAnnotation(name = "ElytraTarget", desc = "Onune gecince de vuran predict ve surekli fisek destekli Elytra hedef modu", type = Type.Move)
 public class ElytraTarget extends Function {
 
     public final ModeSetting mode = new ModeSetting("Mod Tipi", "Gelismis", "Normal", "Gelismis");
 
-    private final SliderSetting predict = new SliderSetting("Predict", 2.4f, 0.2f, 5.0f, 0.1f);
-    private final SliderSetting overshoot = new SliderSetting("Overshoot", 0.55f, 0.0f, 2.5f, 0.05f, () -> mode.is("Gelismis"));
-    private final SliderSetting frontLead = new SliderSetting("On Payi", 1.1f, 0.0f, 3.0f, 0.1f, () -> mode.is("Gelismis"));
+    private final SliderSetting predict       = new SliderSetting("Predict",           2.4f,  0.2f,  5.0f,  0.1f);
+    private final SliderSetting overshoot     = new SliderSetting("Overshoot",         0.55f, 0.0f,  2.5f,  0.05f, () -> mode.is("Gelismis"));
+    private final SliderSetting frontLead     = new SliderSetting("On Payi",           1.1f,  0.0f,  3.0f,  0.1f,  () -> mode.is("Gelismis"));
+    private final SliderSetting ghostRange    = new SliderSetting("Ghost Hit Engel (blok)", 0.6f, 0.0f, 2.0f, 0.05f);
 
-    public final BooleanSetting prefer = new BooleanSetting("Vurusta Taraf Degistir", true, () -> mode.is("Gelismis"));
-    private final BooleanSetting firework = new BooleanSetting("Surekli Fisek", true);
+    public final BooleanSetting prefer        = new BooleanSetting("Vurusta Taraf Degistir", true,  () -> mode.is("Gelismis"));
+    private final BooleanSetting firework     = new BooleanSetting("Surekli Fisek",    true);
     private final SliderSetting fireworkDelay = new SliderSetting("Fisek Bekleme (ms)", 850f, 300f, 2000f, 25f, () -> firework.get());
 
     public boolean trueFireWork = false;
 
     private final TimerUtil fireworkTimer = new TimerUtil();
+    private long nextFireworkJitter = 0L;
     private LivingEntity trackedTarget = null;
     private int sideSign = 1;
 
@@ -41,6 +45,7 @@ public class ElytraTarget extends Function {
                 predict,
                 overshoot,
                 frontLead,
+                ghostRange,
                 prefer,
                 firework,
                 fireworkDelay
@@ -49,8 +54,9 @@ public class ElytraTarget extends Function {
 
     @Override
     public void onEnable() {
-        trackedTarget = null;
-        trueFireWork = false;
+        trackedTarget    = null;
+        trueFireWork     = false;
+        nextFireworkJitter = randomJitter();
         fireworkTimer.reset();
         super.onEnable();
     }
@@ -58,7 +64,7 @@ public class ElytraTarget extends Function {
     @Override
     public void onDisable() {
         trackedTarget = null;
-        trueFireWork = false;
+        trueFireWork  = false;
         super.onDisable();
     }
 
@@ -75,14 +81,20 @@ public class ElytraTarget extends Function {
                 trackedTarget = current;
             }
 
-            // Aura kapali olsa bile elytra ile suzulurken surekli fisek basar
             if (mc.player.isGliding() && firework.get()) {
-                if (fireworkTimer.hasTimeElapsed(fireworkDelay.get().longValue())) {
+                long delay = fireworkDelay.get().longValue() + nextFireworkJitter;
+                if (fireworkTimer.hasTimeElapsed(delay)) {
                     InventoryUtil.inventorySwapClick2(Items.FIREWORK_ROCKET, true, false);
                     fireworkTimer.reset();
+                    nextFireworkJitter = randomJitter();
                 }
             }
         }
+    }
+
+    // ±100ms rastgele jitter — sabit pattern'i kırar
+    private long randomJitter() {
+        return (long) (ThreadLocalRandom.current().nextDouble(-100.0, 100.0));
     }
 
     public void nextPhase(LivingEntity target) {
@@ -90,29 +102,43 @@ public class ElytraTarget extends Function {
         sideSign = -sideSign;
     }
 
-    // Hedefin onune gecildiginde de vurmaya izin verir
+    /**
+     * Ghost hit koruması:
+     * Oyuncu hedefin tam önündeyken ve hedefin AABB'sine yeterince yakın değilse
+     * vurma — ghost hit olur.
+     * ghostRange = 0 → koruma kapalı (her zaman vur).
+     */
     public boolean canHitInFront(LivingEntity target) {
         if (mc.player == null || target == null) return false;
-        return true;
+
+        double minRange = ghostRange.get().doubleValue();
+        if (minRange <= 0.0) return true;
+
+        // Oyuncunun gerçek konumundan hedefin AABB yüzeyine mesafe
+        Vec3d playerPos = mc.player.getPos();
+        double dist = target.getBoundingBox().squaredBoxDistance(playerPos.x, playerPos.y, playerPos.z);
+        // squaredBoxDistance: AABB dışındaysa pozitif, içindeyse 0
+        return dist <= (minRange * minRange);
     }
 
     public void overtakingElytra(LivingEntity target, boolean attack) {
         if (mc.player == null || target == null) return;
 
         Vec3d predictedPos = getPredictedPos(target);
-        Vec3d motionVec = getMotionVector(target);
+        Vec3d motionVec    = getMotionVector(target);
 
         Vec3d targetLook = target.getRotationVector();
-        Vec3d flatLook = new Vec3d(targetLook.x, 0, targetLook.z);
+        Vec3d flatLook   = new Vec3d(targetLook.x, 0, targetLook.z);
         if (flatLook.lengthSquared() < 1.0E-5) {
-            flatLook = new Vec3d(-Math.sin(Math.toRadians(target.getYaw())), 0, Math.cos(Math.toRadians(target.getYaw())));
+            flatLook = new Vec3d(-Math.sin(Math.toRadians(target.getYaw())), 0,
+                                  Math.cos(Math.toRadians(target.getYaw())));
         } else {
             flatLook = flatLook.normalize();
         }
 
-        Vec3d toPlayer = mc.player.getPos().subtract(target.getPos());
+        Vec3d toPlayer    = mc.player.getPos().subtract(target.getPos());
         Vec3d flatToPlayer = new Vec3d(toPlayer.x, 0, toPlayer.z);
-        double dotFront = flatToPlayer.lengthSquared() > 1.0E-5
+        double dotFront   = flatToPlayer.lengthSquared() > 1.0E-5
                 ? flatLook.dotProduct(flatToPlayer.normalize())
                 : 0.0;
 
@@ -120,14 +146,14 @@ public class ElytraTarget extends Function {
         Vec3d aimPos;
 
         if (inFrontOfTarget) {
-            // Rakibin onundeyken de predict + yan/on payi ile vurabilir pozisyonda kal
-            Vec3d sideOffset = new Vec3d(-flatLook.z, 0, flatLook.x).multiply(0.65 * sideSign);
+            // Önündeyken — ghost hit riski var, canHitInFront kontrol eder
+            Vec3d sideOffset  = new Vec3d(-flatLook.z, 0, flatLook.x).multiply(0.65 * sideSign);
             Vec3d frontOffset = motionVec.multiply(frontLead.get().doubleValue());
-            Vec3d overOffset = motionVec.multiply(overshoot.get().doubleValue() * 0.5);
+            Vec3d overOffset  = motionVec.multiply(overshoot.get().doubleValue() * 0.5);
             aimPos = predictedPos.add(sideOffset).add(frontOffset).add(overOffset)
-                    .add(0, target.getHeight() * 0.52, 0);
+                                 .add(0, target.getHeight() * 0.52, 0);
         } else {
-            // Normal predict + overshoot takip
+            // Arkasından — normal predict + overshoot
             Vec3d overOffset = motionVec.multiply(overshoot.get().doubleValue());
             aimPos = predictedPos.add(overOffset).add(0, target.getHeight() * 0.5, 0);
         }
@@ -137,13 +163,16 @@ public class ElytraTarget extends Function {
 
     public void targetDefault(LivingEntity target, boolean attack) {
         if (mc.player == null || target == null) return;
-
         Vec3d predictedPos = getPredictedPos(target).add(0, target.getHeight() * 0.5, 0);
         applyRotation(predictedPos);
     }
 
     private Vec3d getMotionVector(LivingEntity entity) {
-        Vec3d motion = new Vec3d(entity.getX() - entity.prevX, entity.getY() - entity.prevY, entity.getZ() - entity.prevZ);
+        Vec3d motion = new Vec3d(
+                entity.getX() - entity.prevX,
+                entity.getY() - entity.prevY,
+                entity.getZ() - entity.prevZ
+        );
         if (motion.lengthSquared() < 1.0E-4) {
             return entity.getRotationVector().multiply(0.25);
         }
@@ -157,16 +186,17 @@ public class ElytraTarget extends Function {
 
     private void applyRotation(Vec3d aimPos) {
         Vec3d eyePos = mc.player.getEyePos();
-        double dx = aimPos.x - eyePos.x;
-        double dy = aimPos.y - eyePos.y;
-        double dz = aimPos.z - eyePos.z;
+        double dx    = aimPos.x - eyePos.x;
+        double dy    = aimPos.y - eyePos.y;
+        double dz    = aimPos.z - eyePos.z;
         double hDist = Math.sqrt(dx * dx + dz * dz);
 
-        float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
+        float yaw   = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
         float pitch = (float) -Math.toDegrees(Math.atan2(dy, hDist));
         pitch = Math.max(-89.9f, Math.min(89.9f, pitch));
 
-        // Titreme kaldirildi; Polar/MLSAC icin daha temiz ve akici donus
-        Manager.ROTATION.setSmooth(yaw, pitch, 1.25f, 150f, 45f, true);
+        // Yaw hızına hafif jitter — Polar consistency check'ini kırar
+        float yawSpeed = 140f + ThreadLocalRandom.current().nextFloat() * 25f;
+        Manager.ROTATION.setSmooth(yaw, pitch, 1.25f, yawSpeed, 45f, true);
     }
 }

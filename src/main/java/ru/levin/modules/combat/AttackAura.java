@@ -162,13 +162,12 @@ public class AttackAura extends Function {
             }
         }
 
-        // onEvent icinde EventSprint bloğu:
         if (event instanceof EventSprint sprint) {
-          if (sprintreset.is("Legit") && target != null && canAttack() && player.isSprinting()) {
-              sprint.setSprinting(false);
-           }
-       }
-
+            if (sprintreset.is("Legit")) {
+                if (canAttack() && target != null && player.isSprinting()) {
+                    sprint.setSprinting(false);
+                }
+            }
         }
 
         if (event instanceof EventUpdate) {
@@ -258,8 +257,7 @@ public class AttackAura extends Function {
         }
         return list.get(0);
     }
-
-    private void handleAttackAndRotation(LivingEntity t) {
+        private void handleAttackAndRotation(LivingEntity t) {
         float currYaw = Manager.ROTATION.getYaw();
         float currPitch = Manager.ROTATION.getPitch();
 
@@ -276,7 +274,6 @@ public class AttackAura extends Function {
             aimDrift.setTarget(t);
             boolean isSwinging = canAttackNow && passRay && noPotion;
 
-            // Sadece hedef govdesine odaklan (kafa veya ayaga kaymadan)
             Vec3d torsoPos = t.getPos().add(0.0, t.getHeight() * 0.52, 0.0);
 
             Vec3d eyePos = mc.player.getEyePos();
@@ -289,7 +286,6 @@ public class AttackAura extends Function {
             float pitch = (float) -Math.toDegrees(Math.atan2(dy, hDist));
             pitch = MathHelper.clamp(pitch, -45.0f, 45.0f);
 
-            // Daha yavas donus ve 2.0 - 3.0 arasi kontrollu pitch hizi
             float slowYawSpeed = 18.0f + (float) (Math.random() * 6.0f);
             float controlledPitchSpeed = 2.0f + (float) (Math.random() * 1.0f);
 
@@ -551,8 +547,7 @@ public class AttackAura extends Function {
 
         Manager.ROTATION.set(ny, np);
     }
-
-    private void funtime(LivingEntity entity) {
+        private void funtime(LivingEntity entity) {
         Vec3d eye = mc.player.getEyePos();
         Vec3d base = entity.getPos();
 
@@ -658,14 +653,9 @@ public class AttackAura extends Function {
             mc.interactionManager.stopUsingItem(mc.player);
         }
 
-       if (sprintreset.is("Legit")) {
-    if (mc.player.isSprinting()) {
-        mc.player.setSprinting(false);
-    }
-}
-            if (mc.player.isOnGround() && !mc.player.isGliding()) {
-                Vec3d vel = mc.player.getVelocity();
-                mc.player.setVelocity(vel.x * 0.90, vel.y, vel.z * 0.90);
+        if (sprintreset.is("Legit")) {
+            if (mc.player.isSprinting()) {
+                mc.player.setSprinting(false);
             }
         }
 

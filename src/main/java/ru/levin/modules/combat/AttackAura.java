@@ -109,7 +109,6 @@ public class AttackAura extends Function {
 
         if (stopTicks > 0) {
             mc.player.input.movementForward = 0;
-            mc.player.input.movementSideways = 0;
             stopTicks--;
         }
 
@@ -157,189 +156,189 @@ public class AttackAura extends Function {
         super.onDisable();
     }
 
-private boolean isValidTarget(LivingEntity entity) {
-    if (entity == null || entity.isDead() || !entity.isAlive() || entity == mc.player) return false;
+    private boolean isValidTarget(LivingEntity entity) {
+        if (entity == null || entity.isDead() || !entity.isAlive() || entity == mc.player) return false;
 
-    double dist = AuraUtil.getDistance(entity);
-    double attackRange = distance.get().doubleValue();
-    double detectRange = mc.player.isGliding() ? elytraDistance.get().doubleValue() : rotateDistance.get().doubleValue();
+        double dist = AuraUtil.getDistance(entity);
+        double attackRange = distance.get().doubleValue();
+        double detectRange = mc.player.isGliding() ? elytraDistance.get().doubleValue() : rotateDistance.get().doubleValue();
 
-    if (dist > attackRange && (detectRange <= 0 || dist > detectRange)) return false;
-    if (Manager.FUNCTION_MANAGER.antiBot.check(entity)) return false;
+        if (dist > attackRange && (detectRange <= 0 || dist > detectRange)) return false;
+        if (Manager.FUNCTION_MANAGER.antiBot.check(entity)) return false;
 
-    if (entity instanceof PlayerEntity) {
-        if (!targets.get("Игроки")) return false;
-        if (!targets.get("Друзья") && Manager.FRIEND_MANAGER.isFriend(entity.getName().getString())) return false;
-    } else if (entity instanceof VillagerEntity && !targets.get("Жители")) return false;
-    else if (entity instanceof MobEntity || entity instanceof AnimalEntity) {
-        if (!targets.get("Мобы")) return false;
-    } else if (entity instanceof Monster && !targets.get("Монстры")) return false;
+        if (entity instanceof PlayerEntity) {
+            if (!targets.get("Игроки")) return false;
+            if (!targets.get("Друзья") && Manager.FRIEND_MANAGER.isFriend(entity.getName().getString())) return false;
+        } else if (entity instanceof VillagerEntity && !targets.get("Жители")) return false;
+        else if (entity instanceof MobEntity || entity instanceof AnimalEntity) {
+            if (!targets.get("Мобы")) return false;
+        } else if (entity instanceof Monster && !targets.get("Монстры")) return false;
 
-    if (entity instanceof ArmorStandEntity) return false;
-    if (Manager.FUNCTION_MANAGER.littleSnickers.state && (entity instanceof GhostWolfEntity)) return false;
+        if (entity instanceof ArmorStandEntity) return false;
+        if (Manager.FUNCTION_MANAGER.littleSnickers.state && (entity instanceof GhostWolfEntity)) return false;
 
-    return true;
-}
-
-private LivingEntity findTarget() {
-    List<LivingEntity> list = new ArrayList<>();
-    for (Entity e : Manager.SYNC_MANAGER.getEntities()) {
-        if (e instanceof LivingEntity le && isValidTarget(le)) list.add(le);
-    }
-    if (list.isEmpty()) return null;
-
-    switch (sort.get()) {
-        case "По здоровью": list.sort(Comparator.comparing(LivingEntity::getHealth)); break;
-        case "По дистанции": list.sort(Comparator.comparingDouble(mc.player::distanceTo)); break;
-        case "По броне": list.sort(Comparator.comparingDouble(AuraUtil::getArmor)); break;
-        default: break;
-    }
-    return list.get(0);
-}
-
-private float randomYawOffset = 0;
-private float randomPitchOffset = 0;
-private int randomUpdateTicks = 0;
-private float bodyYaw, bodyPitch, prevBodyYaw, prevBodyPitch;
-private float headYaw, headPitch, prevHeadYaw, prevHeadPitch;
-
-private final int updateInterval = 2;
-private final float maxYawShake = 0.3f;
-private final float maxPitchShake = 0.25f;
-private final Random random = new Random();
-private long shakeStartTime = 0L;
-
-private void handleAttackAndRotation(LivingEntity t) {
-    float currYaw = Manager.ROTATION.getYaw();
-    float currPitch = Manager.ROTATION.getPitch();
-
-    boolean canAttackNow = shouldAttack(t);
-    boolean passRay = !raycast.get() || RayTraceUtil.getMouseOver(t, currYaw, currPitch, distance.get().floatValue()) == t;
-    boolean noPotion = !Manager.FUNCTION_MANAGER.autoPotion.isActivePotion;
-
-    if (handleElytraRotation(t)) {
-        if (canAttackNow && passRay && noPotion) attackTarget(mc.player);
-        return;
+        return true;
     }
 
-    if (mode.is("AimDrift")) {
-        aimDrift.setTarget(t);
-        boolean isSwinging = canAttackNow && passRay && noPotion;
-        Vec3d driftPos = aimDrift.getDriftPosition(t, isSwinging);
-        
-        Vec3d eyePos = mc.player.getEyePos();
-        double dx = driftPos.x - eyePos.x;
-        double dy = driftPos.y - eyePos.y;
-        double dz = driftPos.z - eyePos.z;
-        double hDist = Math.sqrt(dx * dx + dz * dz);
-        
-        float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
-        float pitch = (float) -Math.toDegrees(Math.atan2(dy, hDist));
-        
-        float randomYawSpeed = 55f + (float)(Math.random() * 17f);
-        float randomPitchSpeed = 3.0f + (float)(Math.random() * 3.0f);
-        Manager.ROTATION.setSmooth(yaw, pitch, 1.5f, randomYawSpeed, randomPitchSpeed, true);
-        
-        if (isSwinging) attackTarget(mc.player);
-        return;
+    private LivingEntity findTarget() {
+        List<LivingEntity> list = new ArrayList<>();
+        for (Entity e : Manager.SYNC_MANAGER.getEntities()) {
+            if (e instanceof LivingEntity le && isValidTarget(le)) list.add(le);
+        }
+        if (list.isEmpty()) return null;
+
+        switch (sort.get()) {
+            case "По здоровью": list.sort(Comparator.comparing(LivingEntity::getHealth)); break;
+            case "По дистанции": list.sort(Comparator.comparingDouble(mc.player::distanceTo)); break;
+            case "По броне": list.sort(Comparator.comparingDouble(AuraUtil::getArmor)); break;
+            default: break;
+        }
+        return list.get(0);
     }
 
-    if (mode.is("KoopinAc") || mode.is("1.8.8")) {
-        koopinVector(t, true);
-        if (canAttackNow && passRay && noPotion) attackTarget(mc.player);
-        return;
-    }
+    private float randomYawOffset = 0;
+    private float randomPitchOffset = 0;
+    private int randomUpdateTicks = 0;
+    private float bodyYaw, bodyPitch, prevBodyYaw, prevBodyPitch;
+    private float headYaw, headPitch, prevHeadYaw, prevHeadPitch;
 
-    if (mode.is("LonyGrief")) {
-        Vec3d tp = predictPos(t);
-        double yawToTarget = Math.toDegrees(Math.atan2(tp.z - mc.player.getZ(), tp.x - mc.player.getX())) - 90.0;
-        double yawDiff = Math.abs(MathHelper.wrapDegrees((float) yawToTarget - currYaw));
-        if (yawDiff <= 180 && canAttackNow && passRay && noPotion) attackTarget(mc.player);
-        Manager.ROTATION.set(mc.player.getYaw(), mc.player.getPitch());
-        return;
-    }
+    private final int updateInterval = 2;
+    private final float maxYawShake = 0.3f;
+    private final float maxPitchShake = 0.25f;
+    private final Random random = new Random();
+    private long shakeStartTime = 0L;
 
-    if (mode.is("SpookyTime")) {
-        if (mc.player == null) return;
-        if (target == null) {
-            randomYawOffset = 0; randomPitchOffset = 0;
-            float centerYaw = mc.player.getYaw(); float centerPitch = mc.player.getPitch();
-            prevBodyYaw = bodyYaw; prevBodyPitch = bodyPitch;
-            bodyYaw += MathHelper.clamp(MathHelper.wrapDegrees(centerYaw - bodyYaw), -45, 45);
-            bodyPitch = MathHelper.clamp(bodyPitch + (centerPitch - bodyPitch), -90f, 90f);
-            prevHeadYaw = headYaw; prevHeadPitch = headPitch;
-            headYaw += MathHelper.clamp(MathHelper.wrapDegrees(centerYaw - headYaw), -50, 50);
-            headPitch = MathHelper.clamp(headPitch + (centerPitch - headPitch), -90f, 90f);
+    private void handleAttackAndRotation(LivingEntity t) {
+        float currYaw = Manager.ROTATION.getYaw();
+        float currPitch = Manager.ROTATION.getPitch();
+
+        boolean canAttackNow = shouldAttack(t);
+        boolean passRay = !raycast.get() || RayTraceUtil.getMouseOver(t, currYaw, currPitch, distance.get().floatValue()) == t;
+        boolean noPotion = !Manager.FUNCTION_MANAGER.autoPotion.isActivePotion;
+
+        if (handleElytraRotation(t)) {
+            if (canAttackNow && passRay && noPotion) attackTarget(mc.player);
             return;
         }
-        randomUpdateTicks++;
-        if (randomUpdateTicks >= updateInterval) {
-            randomUpdateTicks = 0;
-            randomYawOffset = (random.nextFloat() * 2 - 1) * maxYawShake;
-            randomPitchOffset = (random.nextFloat() * 2 - 1) * maxPitchShake;
+
+        if (mode.is("AimDrift")) {
+            aimDrift.setTarget(t);
+            boolean isSwinging = canAttackNow && passRay && noPotion;
+            Vec3d driftPos = aimDrift.getDriftPosition(t, isSwinging);
+            
+            Vec3d eyePos = mc.player.getEyePos();
+            double dx = driftPos.x - eyePos.x;
+            double dy = driftPos.y - eyePos.y;
+            double dz = driftPos.z - eyePos.z;
+            double hDist = Math.sqrt(dx * dx + dz * dz);
+            
+            float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
+            float pitch = (float) -Math.toDegrees(Math.atan2(dy, hDist));
+            
+            float randomYawSpeed = 35f + (float)(Math.random() * 10f);
+            float randomPitchSpeed = 3.5f + (float)(Math.random() * 2.5f);
+            Manager.ROTATION.setSmooth(yaw, pitch, 1.4f, randomYawSpeed, randomPitchSpeed, true);
+            
+            if (isSwinging) attackTarget(mc.player);
+            return;
         }
-        Vec3d targetPos;
-        {
-            double x = target.getBoundingBox().getCenter().x; double y = target.getY(); double z = target.getBoundingBox().getCenter().z;
-            int randPoint = random.nextInt(4);
-            switch (randPoint) { case 0 -> y += target.getHeight() * 0.9; case 1 -> y += target.getHeight() * 0.75; case 2 -> y += target.getHeight() * 0.5; case 3 -> y += target.getHeight() * 0.25; }
-            x += (random.nextDouble() * 0.4 - 0.2); z += (random.nextDouble() * 0.4 - 0.2);
-            targetPos = new Vec3d(x, y, z);
+
+        if (mode.is("KoopinAc") || mode.is("1.8.8")) {
+            koopinVector(t, true);
+            if (canAttackNow && passRay && noPotion) attackTarget(mc.player);
+            return;
         }
-        Vec2f rot;
-        {
-            Vec3d eyePos = mc.player.getEyePos(); double deltaX = targetPos.x - eyePos.x; double deltaY = targetPos.y - eyePos.y; double deltaZ = targetPos.z - eyePos.z; double hDistance = Math.sqrt(deltaX * deltaX + deltaZ * deltaZ);
-            rot = new Vec2f((float) -(Math.atan2(deltaY, hDistance) * 180 / Math.PI), (float) ((Math.atan2(deltaZ, deltaX) * 180 / Math.PI) - 90.0f));
+
+        if (mode.is("LonyGrief")) {
+            Vec3d tp = predictPos(t);
+            double yawToTarget = Math.toDegrees(Math.atan2(tp.z - mc.player.getZ(), tp.x - mc.player.getX())) - 90.0;
+            double yawDiff = Math.abs(MathHelper.wrapDegrees((float) yawToTarget - currYaw));
+            if (yawDiff <= 180 && canAttackNow && passRay && noPotion) attackTarget(mc.player);
+            Manager.ROTATION.set(mc.player.getYaw(), mc.player.getPitch());
+            return;
         }
-        prevBodyYaw = bodyYaw; prevBodyPitch = bodyPitch;
-        bodyYaw += MathHelper.clamp(MathHelper.wrapDegrees(rot.y - bodyYaw), -45, 45);
-        bodyPitch += MathHelper.clamp(rot.x - bodyPitch, -45, 45);
-        prevHeadYaw = headYaw; prevHeadPitch = headPitch;
-        headYaw += MathHelper.clamp(MathHelper.wrapDegrees(rot.y - headYaw), -50, 50);
-        headPitch += MathHelper.clamp(rot.x - headPitch, -50, 50);
-        Manager.ROTATION.setSmooth(rot.y + randomYawOffset, rot.x + randomPitchOffset, 0.8f, 60, 90, true);
+
+        if (mode.is("SpookyTime")) {
+            if (mc.player == null) return;
+            if (target == null) {
+                randomYawOffset = 0; randomPitchOffset = 0;
+                float centerYaw = mc.player.getYaw(); float centerPitch = mc.player.getPitch();
+                prevBodyYaw = bodyYaw; prevBodyPitch = bodyPitch;
+                bodyYaw += MathHelper.clamp(MathHelper.wrapDegrees(centerYaw - bodyYaw), -45, 45);
+                bodyPitch = MathHelper.clamp(bodyPitch + (centerPitch - bodyPitch), -90f, 90f);
+                prevHeadYaw = headYaw; prevHeadPitch = headPitch;
+                headYaw += MathHelper.clamp(MathHelper.wrapDegrees(centerYaw - headYaw), -50, 50);
+                headPitch = MathHelper.clamp(headPitch + (centerPitch - headPitch), -90f, 90f);
+                return;
+            }
+            randomUpdateTicks++;
+            if (randomUpdateTicks >= updateInterval) {
+                randomUpdateTicks = 0;
+                randomYawOffset = (random.nextFloat() * 2 - 1) * maxYawShake;
+                randomPitchOffset = (random.nextFloat() * 2 - 1) * maxPitchShake;
+            }
+            Vec3d targetPos;
+            {
+                double x = target.getBoundingBox().getCenter().x; double y = target.getY(); double z = target.getBoundingBox().getCenter().z;
+                int randPoint = random.nextInt(4);
+                switch (randPoint) { case 0 -> y += target.getHeight() * 0.9; case 1 -> y += target.getHeight() * 0.75; case 2 -> y += target.getHeight() * 0.5; case 3 -> y += target.getHeight() * 0.25; }
+                x += (random.nextDouble() * 0.4 - 0.2); z += (random.nextDouble() * 0.4 - 0.2);
+                targetPos = new Vec3d(x, y, z);
+            }
+            Vec2f rot;
+            {
+                Vec3d eyePos = mc.player.getEyePos(); double deltaX = targetPos.x - eyePos.x; double deltaY = targetPos.y - eyePos.y; double deltaZ = targetPos.z - eyePos.z; double hDistance = Math.sqrt(deltaX * deltaX + deltaZ * deltaZ);
+                rot = new Vec2f((float) -(Math.atan2(deltaY, hDistance) * 180 / Math.PI), (float) ((Math.atan2(deltaZ, deltaX) * 180 / Math.PI) - 90.0f));
+            }
+            prevBodyYaw = bodyYaw; prevBodyPitch = bodyPitch;
+            bodyYaw += MathHelper.clamp(MathHelper.wrapDegrees(rot.y - bodyYaw), -45, 45);
+            bodyPitch += MathHelper.clamp(rot.x - bodyPitch, -45, 45);
+            prevHeadYaw = headYaw; prevHeadPitch = headPitch;
+            headYaw += MathHelper.clamp(MathHelper.wrapDegrees(rot.y - headYaw), -50, 50);
+            headPitch += MathHelper.clamp(rot.x - headPitch, -50, 50);
+            Manager.ROTATION.setSmooth(rot.y + randomYawOffset, rot.x + randomPitchOffset, 0.8f, 60, 90, true);
+            if (canAttackNow && passRay && noPotion) attackTarget(mc.player);
+            return;
+        }
+
+        if (mode.is("FunTime")) {
+            if (canAttackNow && canAttack() && noPotion) {
+                if (passRay) attackTarget(mc.player);
+                lastHitMs = System.currentTimeMillis();
+            }
+            if (System.currentTimeMillis() - lastHitMs < 450) { funtime(t); } 
+            else {
+                long currentTime = System.currentTimeMillis();
+                if (shakeStartTime == 0L) shakeStartTime = currentTime;
+                float elapsedSec = (currentTime - shakeStartTime) / 1000f;
+                float yawOffset = (float) Math.sin(2 * Math.PI * 2.4 * elapsedSec) * 24f;
+                double randAmplitude = new double[]{5.0, 5.5, 5.8, 6.0}[(int)(Math.random() * 4)];
+                float yawOffset2 = (float) (Math.sin(2 * Math.PI * 0.08f * elapsedSec) * randAmplitude);
+                Manager.ROTATION.setSmooth(mc.player.getYaw() + yawOffset + yawOffset2, yawOffset2, 1.0f, 20f, 10f, true);
+            }
+            return;
+        }
+
+        if (mode.is("HollyWorld")) {
+            if (canAttackNow && canAttack() && passRay && noPotion) {
+                hollyworld(t, true); attackTarget(mc.player);
+            } else { hollyworld(t, false); }
+            return;
+        }
+
+        if (mode.is("Snap")) {
+            if (canAttackNow && canAttack() && passRay && noPotion) {
+                attackTarget(mc.player);
+                lastHitMs = System.currentTimeMillis();
+            }
+            if (System.currentTimeMillis() - lastHitMs < (long) snapSpeed.get().floatValue()) { setRotation(t, true); } 
+            else { Manager.ROTATION.set(mc.player.getYaw(), mc.player.getPitch()); }
+            return;
+        }
+
         if (canAttackNow && passRay && noPotion) attackTarget(mc.player);
-        return;
+        setRotation(t, true);
     }
-
-    if (mode.is("FunTime")) {
-        if (canAttackNow && canAttack() && noPotion) {
-            if (passRay) attackTarget(mc.player);
-            lastHitMs = System.currentTimeMillis();
-        }
-        if (System.currentTimeMillis() - lastHitMs < 450) { funtime(t); } 
-        else {
-            long currentTime = System.currentTimeMillis();
-            if (shakeStartTime == 0L) shakeStartTime = currentTime;
-            float elapsedSec = (currentTime - shakeStartTime) / 1000f;
-            float yawOffset = (float) Math.sin(2 * Math.PI * 2.4 * elapsedSec) * 24f;
-            double randAmplitude = new double[]{5.0, 5.5, 5.8, 6.0}[(int)(Math.random() * 4)];
-            float yawOffset2 = (float) (Math.sin(2 * Math.PI * 0.08f * elapsedSec) * randAmplitude);
-            Manager.ROTATION.setSmooth(mc.player.getYaw() + yawOffset + yawOffset2, yawOffset2, 1.0f, 20f, 10f, true);
-        }
-        return;
-    }
-
-    if (mode.is("HollyWorld")) {
-        if (canAttackNow && canAttack() && passRay && noPotion) {
-            hollyworld(t, true); attackTarget(mc.player);
-        } else { hollyworld(t, false); }
-        return;
-    }
-
-    if (mode.is("Snap")) {
-        if (canAttackNow && canAttack() && passRay && noPotion) {
-            attackTarget(mc.player);
-            lastHitMs = System.currentTimeMillis();
-        }
-        if (System.currentTimeMillis() - lastHitMs < (long) snapSpeed.get().floatValue()) { setRotation(t, true); } 
-        else { Manager.ROTATION.set(mc.player.getYaw(), mc.player.getPitch()); }
-        return;
-    }
-
-    if (canAttackNow && passRay && noPotion) attackTarget(mc.player);
-    setRotation(t, true);
-}
 
     private void setRotation(LivingEntity entity, boolean applyGcd) {
         Vec3d tp = predictPos(entity);
@@ -431,10 +430,17 @@ private void handleAttackAndRotation(LivingEntity t) {
             }
         }
         cpsLimit = System.currentTimeMillis() + 500L;
-        if (setting.get("Ломать щит") && shouldBreakShield(player)) { manipulatorShieldBreak(player); return; }
+        
+        if (setting.get("Ломать щит") && shouldBreakShield(player)) { 
+            breakShieldNursultan(player); 
+            return; 
+        }
+        
         stopTicks = 1; // MICRO STOP (W-TAP)
+        
         mc.interactionManager.attackEntity(player, target);
         mc.player.swingHand(MAIN_HAND);
+        
         ElytraTarget elytraTarget = Manager.FUNCTION_MANAGER.elytraTarget;
         if (elytraTarget.mode.is("Продвинутый")) { elytraTarget.trueFireWork = true; if (elytraTarget.prefer.get()) elytraTarget.nextPhase(target); }
         if (sprintreset.is("Rage") && sprintStop && canStartSprint) {
@@ -451,9 +457,15 @@ private void handleAttackAndRotation(LivingEntity t) {
     private boolean canAttack() {
         if (noAttackIfEat.get() && mc.player.isUsingItem() && !mc.player.getActiveItem().isOf(Items.SHIELD)) return false;
         if (System.currentTimeMillis() < cpsLimit || (!(mc.player.getMainHandStack().isOf(Items.MACE)) && mc.player.getAttackCooldownProgress(mc.getRenderTickCounter().getTickDelta(true)) < 0.9F)) return false;
+        
         boolean restrict = mc.player.hasStatusEffect(StatusEffects.BLINDNESS) || mc.player.hasStatusEffect(StatusEffects.LEVITATION) || mc.player.hasStatusEffect(StatusEffects.SLOW_FALLING) || mc.player.isInLava() || mc.player.inPowderSnow || mc.player.isClimbing() || mc.player.hasVehicle() || mc.player.getAbilities().flying || (mc.player.isInFluid() && !mc.options.jumpKey.isPressed()) || MoveUtil.isInWeb();
-        boolean needSpace = onlySpaceCritical.get() && mc.player.isOnGround() && !mc.options.jumpKey.isPressed();
-        if (setting.get("Только критами") && !restrict) return needSpace || (!mc.player.isOnGround() && mc.player.fallDistance > 0.0f);
+        
+        if (setting.get("Только критами") && !restrict) {
+            if (!mc.player.isOnGround() && mc.player.fallDistance > 0.0f) {
+                return true;
+            }
+            return false;
+        }
         return true;
     }
 
@@ -461,16 +473,16 @@ private void handleAttackAndRotation(LivingEntity t) {
         return (player.isUsingItem() && (player.getOffHandStack().getItem() == Items.SHIELD || player.getMainHandStack().getItem() == Items.SHIELD));
     }
 
-    private void manipulatorShieldBreak(PlayerEntity player) {
+    private void breakShieldNursultan(PlayerEntity player) {
         int axeSlot = InventoryUtil.getAxe().slot();
         if (axeSlot == -1) return;
         int originalSlot = mc.player.getInventory().selectedSlot;
         if (axeSlot != originalSlot) {
             mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(axeSlot));
             mc.interactionManager.attackEntity(mc.player, player);
-            mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(originalSlot));
             mc.player.swingHand(Hand.MAIN_HAND);
             mc.player.resetLastAttackedTicks();
+            mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(originalSlot));
         } else {
             mc.interactionManager.attackEntity(mc.player, player);
             mc.player.swingHand(Hand.MAIN_HAND);

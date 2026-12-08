@@ -52,6 +52,13 @@ import static net.minecraft.util.Hand.MAIN_HAND;
 @SuppressWarnings("All")
 @FunctionAnnotation(name = "AttackAura", keywords = {"Пиздить", "Хуячить", "KillAura"}, desc = "Ебашит бошки всем вокруг", type = Type.Combat)
 public class AttackAura extends Function {
+private boolean sprintStop = false;
+private boolean canStartSprint = true;
+private LivingEntity target = null;
+private long cpsLimit = 0L;
+private boolean blockInput = false;
+private boolean slowDown = false;
+    
 
     private final ModeSetting mode = new ModeSetting("Мод",
             "AimDrift",
@@ -175,28 +182,32 @@ public class AttackAura extends Function {
 
         if (event instanceof EventUpdate) {
             blockInput = false; // Her tick'te sıfırla ki karakter takılmasın
+        if (event instanceof EventUpdate) {
+            // Hedef güncelleme
+            LivingEntity current = Manager.FUNCTION_MANAGER.attackAura != null ? Manager.FUNCTION_MANAGER.attackAura.target : null;
+            if (current != target) target = current;
 
-            if (target == null || !isValidTarget(target)) {
-                target = findTarget();
+            // Firework mantığı
+            if (mc.player.isGliding() && Manager.FUNCTION_MANAGER.elytraTarget != null && Manager.FUNCTION_MANAGER.elytraTarget.firework.get()) {
+                if (Manager.FUNCTION_MANAGER.elytraTarget.fireworkTimer.hasTimeElapsed(850L)) {
+                    InventoryUtil.inventorySwapClick2(Items.FIREWORK_ROCKET, true, false);
+                    Manager.FUNCTION_MANAGER.elytraTarget.fireworkTimer.reset();
+                }
             }
 
-            if (target == null) {
+            // Eğer bir hedef varsa vuruş ve rotasyon yap
+            if (target != null) {
+                if (event instanceof EventMotion) {
+                    // Rotasyon burada tetiklenir
+                }
+                if (event instanceof EventUpdate) {
+                    attackTarget(mc.player);
+                }
+            } else {
+                blockInput = false;
                 slowDown = false;
-                lastTargetDist = 0.0;
-                Manager.ROTATION.set(player.getYaw(), player.getPitch());
-                cpsLimit = System.currentTimeMillis();
-                return;
             }
-
-            // Yavaşlatma (slowDown) ve hareket engelleme (blockInput) kaldırıldı.
-            handleAttackAndRotation(target);
         }
-        
-        if (event instanceof EventMotion motion) {
-            motion.setYaw(Manager.ROTATION.getYaw());
-            motion.setPitch(Manager.ROTATION.getPitch());
-        }
-    }
 
     @Override
     protected void onEnable() {
@@ -649,44 +660,36 @@ public class AttackAura extends Function {
         return false;
     }
 
-    public void attackTarget(PlayerEntity player) {
-        public void attackTarget(PlayerEntity player) {
-        // ... (diğer değişkenler aynı kalıyor)
+            public void attackTarget(PlayerEntity player) {
+        if (target == null || !target.isAlive()) return;
 
-        if (setting.get("Отжим щита") && mc.player.isBlocking()) {
+        // Sprint Reset Mantığı (Rage modu için - Rubberband engeller)
+        if (sprintreset.is("Rage") && mc.player.isSprinting()) {
+            mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
+            mc.player.setSprinting(false);
+            sprintStop = true;
+        } else {
+            sprintStop = false;
+        }
+
+        // Crit Timing (50ms gecikme ile daha stabil crits)
+        cpsLimit = System.currentTimeMillis() + 50L;
+
+        // Kalkan kırma kontrolü
+        if (setting.get("Ломать щит") && target instanceof PlayerEntity pe && target.isBlocking()) {
             mc.interactionManager.stopUsingItem(mc.player);
         }
 
-        // Karakterin durmasını sağlayan blockInput kaldırıldı.
-
-        if (sprintreset.is("Legit")) {
-            if (mc.player.isSprinting()) {
-                mc.player.setSprinting(false);
-            }
-        }
-
-        if (sprintreset.is("Rage")) {
-            if (mc.player.isSprinting()) {
-                // Sadece DURDURma paketi gönderilir. 
-                // Başlatma paketi gönderilmez, böylece sunucu desync (rubberband) yapmaz.
-                mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
-                mc.player.setSprinting(false);
-            }
-        }
-
-        cpsLimit = System.currentTimeMillis() + 500L;
-
-        // ... (shield break ve diğer saldırı kodları)
+        // Saldırı paketini gönder
         mc.interactionManager.attackEntity(player, target);
         mc.player.swingHand(MAIN_HAND);
+
+        // Elytra Target Entegrasyonu (Videodaki gibi yanından geçip takılma için)
+        if (Manager.FUNCTION_MANAGER.elytraTarget != null && Manager.FUNCTION_MANAGER.elytraTarget.isActive()) {
+            Manager.FUNCTION_MANAGER.elytraTarget.overtakingElytra(target, true);
+        }
     }
     
-
-        ElytraTarget elytraTarget = Manager.FUNCTION_MANAGER.elytraTarget;
-        if (elytraTarget.mode.is("Gelismis")) {
-            elytraTarget.trueFireWork = true;
-            if (elytraTarget.prefer.get()) elytraTarget.nextPhase(target);
-        }
 
         if (sprintreset.is("Rage") && sprintStop && canStartSprint) {
             if (((ClientPlayerEntityAccessor) mc.player).getLastSprinting()) {
@@ -772,14 +775,21 @@ public class AttackAura extends Function {
         return true;
     }
 
-    private Vec3d predictPos(LivingEntity e) {
-        Vec3d p = e.getPos();
-        var ts = Manager.FUNCTION_MANAGER.targetStrafe;
-        if (ts.state && ts.predictCheck.get()) {
-            float pr = ts.predict.get().floatValue();
-            if (pr > 0) {
-                Vec3d v = e.getVelocity();
-                p = p.add(v.x * pr, v.y * pr, v.z * pr);
+        private void applyRotation(Vec3d aimPos) {
+        Vec3d eyePos = mc.player.getEyePos();
+        double dx    = aimPos.x - eyePos.x;
+        double dy    = aimPos.y - eyePos.y;
+        double dz    = aimPos.z - eyePos.z;
+        double hDist = Math.sqrt(dx * dx + dz * dz);
+
+        float yaw   = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
+        float pitch = (float) -Math.toDegrees(Math.atan2(dy, hDist));
+        pitch = Math.max(-89.9f, Math.min(89.9f, pitch));
+
+        // Burayı değiştirdik: 140f olan hızı 130f yaptık ve jitter'ı (rastgeleliği) kaldırdık
+        Manager.ROTATION.setSmooth(yaw, pitch, 1.25f, 130f, 45f, true);
+            }
+    
             }
         }
         return p;

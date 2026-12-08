@@ -698,7 +698,7 @@ public class AttackAura extends Function {
         return canAttack();
     }
 
-    private boolean canAttack() {
+       private boolean canAttack() {
         if (noAttackIfEat.get() && mc.player.isUsingItem() && !mc.player.getActiveItem().isOf(Items.SHIELD)) return false;
 
         if (System.currentTimeMillis() < cpsLimit
@@ -716,12 +716,13 @@ public class AttackAura extends Function {
                 || (mc.player.isInFluid() && !mc.options.jumpKey.isPressed())
                 || MoveUtil.isInWeb();
 
+        boolean fallingCrit = !mc.player.isOnGround() && mc.player.fallDistance > 0.0f;
         boolean needSpace = onlySpaceCritical.get()
                 && mc.player.isOnGround()
-                && !mc.options.jumpKey.isPressed();
+                && mc.options.jumpKey.isPressed();
 
         if (setting.get("Только критами") && !restrict) {
-            return needSpace || (!mc.player.isOnGround() && mc.player.fallDistance > 0.0f);
+            return fallingCrit || needSpace;
         }
         return true;
     }

@@ -116,7 +116,12 @@ public class ElytraTarget extends Function {
 
         // Oyuncunun gerçek konumundan hedefin AABB yüzeyine mesafe
         Vec3d playerPos = mc.player.getPos();
-        double dist = target.getBoundingBox().squaredBoxDistance(playerPos.x, playerPos.y, playerPos.z);
+        net.minecraft.util.math.Box bb = target.getBoundingBox();
+        double cx = Math.max(bb.minX, Math.min(playerPos.x, bb.maxX));
+        double cy = Math.max(bb.minY, Math.min(playerPos.y, bb.maxY));
+        double cz = Math.max(bb.minZ, Math.min(playerPos.z, bb.maxZ));
+        double dx2 = playerPos.x - cx, dy2 = playerPos.y - cy, dz2 = playerPos.z - cz;
+        double dist = dx2 * dx2 + dy2 * dy2 + dz2 * dz2;
         // squaredBoxDistance: AABB dışındaysa pozitif, içindeyse 0
         return dist <= (minRange * minRange);
     }

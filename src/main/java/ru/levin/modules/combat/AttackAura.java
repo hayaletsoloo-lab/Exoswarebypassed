@@ -322,8 +322,7 @@ public class AttackAura extends Function {
                     bodyYaw += yawStep;
                     bodyPitch = MathHelper.clamp(bodyPitch + pitchStep, -90f, 90f);
                 }
-
-                {
+                                {
                     prevHeadYaw = headYaw;
                     prevHeadPitch = headPitch;
 
@@ -514,7 +513,7 @@ public class AttackAura extends Function {
             double dx = p.x - eye.x;
             double dy = p.y - eye.y;
             double dz = p.z - eye.z;
-            float pitch = (float) -Math.toDegrees(Math.atan2(dy,Math.sqrt(dx * dx + dz * dz)));
+            float pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
             float pitchDelta = Math.abs(pitch - currPitch);
             if (pitchDelta < bestPitchDelta) {
                 bestPitchDelta = pitchDelta;
@@ -772,4 +771,4 @@ public class AttackAura extends Function {
         }
         return p;
     }
-}
+                }

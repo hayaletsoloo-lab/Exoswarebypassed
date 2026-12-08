@@ -101,10 +101,6 @@ public class AttackAura extends Function {
     private long cpsLimit = 0L;
     private long lastHitMs = 0L;
     private int preSprintTicks = 0;
-    private int shieldBreakState = 0;
-    private int shieldBreakTick = 0;
-    private int originalSlot = -1;
-    private int axeSlot = -1;
 
     private final AimDrift aimDrift = new AimDrift();
 
@@ -671,22 +667,10 @@ public class AttackAura extends Function {
 
     cpsLimit = System.currentTimeMillis() + 500L;
 
-    // --- YENİ BYPASSLI KALKAN KIRMA ---
-    if (setting.get("Ломать щит") && shieldBreakState > 0) {
-        handleShieldBreak();
-        return;
-    }
-
+    // --- NURSULTAN STYLE HEAVY MANIPULATOR ---
     if (setting.get("Ломать щит") && shouldBreakShield(player)) {
-        axeSlot = InventoryUtil.getAxe().slot();
-        originalSlot = mc.player.getInventory().selectedSlot;
-        
-        if (axeSlot != -1) {
-            shieldBreakState = 1;
-            shieldBreakTick = 0;
-            handleShieldBreak();
-            return;
-        }
+        manipulatorShieldBreak(player);
+        return; // Vuruş yapmadan çık, çünkü kalkanı kırdık
     }
 
     // Normal Vuruş
@@ -745,46 +729,31 @@ public class AttackAura extends Function {
     return (player.isUsingItem() && (player.getOffHandStack().getItem() == Items.SHIELD || player.getMainHandStack().getItem() == Items.SHIELD));
 }
 
-private void handleShieldBreak() {
-    shieldBreakTick++;
+private void manipulatorShieldBreak(PlayerEntity player) {
+    int axeSlot = InventoryUtil.getAxe().slot();
+    if (axeSlot == -1) return;
 
-    switch (shieldBreakState) {
-        case 1: // 1. Tick: Baltayı eline al
-            if (axeSlot >= 0 && axeSlot <= 8) {
-                mc.player.getInventory().selectedSlot = axeSlot;
-                mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(axeSlot));
-            } else {
-                mc.interactionManager.clickSlot(mc.player.currentScreenHandler.syncId, axeSlot, mc.player.getInventory().selectedSlot, SlotActionType.SWAP, mc.player);
-                mc.getNetworkHandler().sendPacket(new CloseHandledScreenC2SPacket(mc.player.currentScreenHandler.syncId));
-            }
-            shieldBreakState = 2;
-            shieldBreakTick = 0;
-            break;
-
-        case 2: // 2 Tick bekle ve vur
-            if (shieldBreakTick >= 2) {
-                mc.interactionManager.attackEntity(mc.player, target);
-                mc.player.swingHand(Hand.MAIN_HAND);
-                shieldBreakState = 3;
-                shieldBreakTick = 0;
-            }
-            break;
-
-        case 3: // 2 Tick bekle ve kılıca geri dön
-            if (shieldBreakTick >= 2) {
-                if (originalSlot != -1) {
-                    if (originalSlot >= 0 && originalSlot <= 8) {
-                        mc.player.getInventory().selectedSlot = originalSlot;
-                        mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(originalSlot));
-                    } else {
-                        mc.interactionManager.clickSlot(mc.player.currentScreenHandler.syncId, originalSlot, mc.player.getInventory().selectedSlot, SlotActionType.SWAP, mc.player);
-                        mc.getNetworkHandler().sendPacket(new CloseHandledScreenC2SPacket(mc.player.currentScreenHandler.syncId));
-                    }
-                }
-                shieldBreakState = 0;
-                shieldBreakTick = 0;
-            }
-            break;
+    int originalSlot = mc.player.getInventory().selectedSlot;
+    
+    if (axeSlot != originalSlot) {
+        // 1. Sunucuya baltaya geçiş paketini yolla (Client ekranında kılıç kalır)
+        mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(axeSlot));
+        
+        // 2. Baltayla vurma paketini yolla (Sunucu kalkanı kırar)
+        mc.interactionManager.attackEntity(mc.player, player);
+        
+        // 3. Sunucuya anında eski slota (kılıca) dönüş paketini yolla
+        mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(originalSlot));
+        
+        // 4. Client tarafında kılıç sallama animasyonu oynat (Legit görünüm)
+        mc.player.swingHand(Hand.MAIN_HAND);
+        
+        // 5. Animasyonun sıfırlanmasını engelle
+        mc.player.resetLastAttackedTicks();
+    } else {
+        // Zaten balta eldeyse direkt vur
+        mc.interactionManager.attackEntity(mc.player, player);
+        mc.player.swingHand(Hand.MAIN_HAND);
     }
 }
 

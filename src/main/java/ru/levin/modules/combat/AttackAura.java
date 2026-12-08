@@ -663,7 +663,7 @@ public class AttackAura extends Function {
             }
             if (mc.player.isOnGround() && !mc.player.isGliding()) {
                 Vec3d vel = mc.player.getVelocity();
-                mc.player.setVelocity(vel.x * 0.72, vel.y, vel.z * 0.72);
+                mc.player.setVelocity(vel.x * 0.90, vel.y, vel.z * 0.90);
             }
         }
 

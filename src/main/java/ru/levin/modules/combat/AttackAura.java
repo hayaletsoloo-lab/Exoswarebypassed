@@ -280,7 +280,7 @@ public class AttackAura extends Function {
     float randomYawSpeed = 40f + (float)(Math.random() * 10f);
     
     // Pitch hızı: 4.0 ile 8.0 arası rastgele
-    float randomPitchSpeed = 1.0f + (float)(Math.random() * 3.0f);
+    float randomPitchSpeed = 3.0f + (float)(Math.random() * 3.0f);
     
     // (yaw, pitch, smoothness, maxYawSpeed, maxPitchSpeed, applyGCD)
     Manager.ROTATION.setSmooth(yaw, pitch, 1.6f, randomYawSpeed, randomPitchSpeed, true);

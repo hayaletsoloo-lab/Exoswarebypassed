@@ -15,10 +15,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-private ClientAPI clientAPI;
 @FunctionAnnotation(name = "Globals", type = Type.Misc)
 public class Globals extends Function {
-
+    private ClientAPI clientAPI;
     private final int port = 13599;
     private String playerName;
 

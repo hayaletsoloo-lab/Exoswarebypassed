@@ -1,0 +1,6 @@
+package ru.levin.manager.apiManager;
+
+public class ClientAPI {
+    // İçi boş olabilir, sadece Globals.java'nın hata vermesini engellemek için var.
+    // Eğer Globals.java içinde çağrılan spesifik metodlar varsa onları da buraya ekleyebilirsin.
+}

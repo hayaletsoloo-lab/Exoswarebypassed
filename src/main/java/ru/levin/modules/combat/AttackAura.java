@@ -162,12 +162,13 @@ public class AttackAura extends Function {
             }
         }
 
+        // onEvent icinde EventSprint bloğu:
         if (event instanceof EventSprint sprint) {
-            if (sprintreset.is("Legit")) {
-                if (canAttack() && target != null && player.isSprinting()) {
-                    sprint.setSprinting(false);
-                }
-            }
+          if (sprintreset.is("Legit") && target != null && canAttack() && player.isSprinting()) {
+              sprint.setSprinting(false);
+           }
+       }
+
         }
 
         if (event instanceof EventUpdate) {
@@ -657,10 +658,11 @@ public class AttackAura extends Function {
             mc.interactionManager.stopUsingItem(mc.player);
         }
 
-        if (sprintreset.is("Legit")) {
-            if (mc.player.isSprinting()) {
-                mc.player.setSprinting(false);
-            }
+       if (sprintreset.is("Legit")) {
+    if (mc.player.isSprinting()) {
+        mc.player.setSprinting(false);
+    }
+}
             if (mc.player.isOnGround() && !mc.player.isGliding()) {
                 Vec3d vel = mc.player.getVelocity();
                 mc.player.setVelocity(vel.x * 0.90, vel.y, vel.z * 0.90);

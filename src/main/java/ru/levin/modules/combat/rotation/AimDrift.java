@@ -6,13 +6,13 @@ import java.util.Random;
 
 public class AimDrift {
     // Gövde sınırları (Kafaya asla çıkmaz, karın ile göğüs arası)
-    private static final float VERTICAL_CENTRE = 0.65f; 
+    private static final float VERTICAL_CENTRE = 0.68f; 
     private static final float VERTICAL_VARIANCE = 0.15f; 
 
     private LivingEntity target;
-    private final float[] px = new float[3];
-    private final float[] py = new float[3];
-    private final float[] pz = new float[3];
+    private final float[] px = new float[4];
+    private final float[] py = new float[4];
+    private final float[] pz = new float[4];
     
     // Yumuşak geçiş (LERP) için mevcut noktalar
     private float curX = 0f;

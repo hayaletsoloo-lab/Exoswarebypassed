@@ -266,7 +266,7 @@ public class AttackAura extends Function {
             return;
         }
 
-            if (mode.is("AimDrift")) {
+        if (mode.is("AimDrift")) {
             aimDrift.setTarget(t);
             if (t != lastDriftTarget) {
                 lastDriftTarget = t;
@@ -303,7 +303,7 @@ public class AttackAura extends Function {
         if (mode.is("SpookyTime")) {
             if (mc.player == null) return;
 
-                                    if (target == null) {
+            if (target == null) {
                 randomYawOffset = 0;
                 randomPitchOffset = 0;
                 float centerYaw = mc.player.getYaw();
@@ -337,11 +337,8 @@ public class AttackAura extends Function {
                     headPitch = Math.clamp(headPitch + pitchStep, -90f, 90f);
                 }
                 return;
-                                    }
-            
-                
-
-            randomUpdateTicks++;
+            }
+                        randomUpdateTicks++;
             if (randomUpdateTicks >= updateInterval) {
                 randomUpdateTicks = 0;
                 randomYawOffset = (random.nextFloat() * 2 - 1) * maxYawShake;
@@ -389,7 +386,7 @@ public class AttackAura extends Function {
                 float pitchDiff = rot.x - bodyPitch;
 
                 bodyYaw += MathHelper.clamp(yawDiff, -45, 45);
-                bodyPitch = Math.clamp(bodyPitch + pitchStep, -45, 45);
+                bodyPitch = Math.clamp(bodyPitch + pitchDiff, -45, 45);
             }
 
             Vec2f headRotation;
@@ -401,7 +398,7 @@ public class AttackAura extends Function {
                 float pitchDiff = rot.x - headPitch;
 
                 headYaw += MathHelper.clamp(yawDiff, -50, 50);
-                headPitch = MathHelper.clamp(headPitch + pitchStep, -90f, 90f);
+                headPitch = Math.clamp(headPitch + pitchDiff, -90f, 90f);
 
                 headRotation = new Vec2f(
                         rot.x + randomPitchOffset,

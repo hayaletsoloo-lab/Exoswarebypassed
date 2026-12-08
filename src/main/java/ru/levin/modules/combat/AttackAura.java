@@ -163,7 +163,11 @@ public class AttackAura extends Function {
         }
 
         if (event instanceof EventSprint sprint) {
-            // Sprintreset kullanilmadan akis korunur
+            if (sprintreset.is("Legit")) {
+                if (canAttack() && target != null && player.isSprinting()) {
+                    sprint.setSprinting(false);
+                }
+            }
         }
 
         if (event instanceof EventUpdate) {
@@ -253,12 +257,10 @@ public class AttackAura extends Function {
         }
         return list.get(0);
     }
-
-    private void handleAttackAndRotation(LivingEntity t) {
+        private void handleAttackAndRotation(LivingEntity t) {
         float currYaw = Manager.ROTATION.getYaw();
         float currPitch = Manager.ROTATION.getPitch();
-
-        boolean canAttackNow = shouldAttack(t);
+                    boolean canAttackNow = shouldAttack(t);
         boolean passRay = !raycast.get() || RayTraceUtil.getMouseOver(t, currYaw, currPitch, distance.get().floatValue()) == t;
         boolean noPotion = !Manager.FUNCTION_MANAGER.autoPotion.isActivePotion;
 
@@ -283,10 +285,10 @@ public class AttackAura extends Function {
             float pitch = (float) -Math.toDegrees(Math.atan2(dy, hDist));
             pitch = MathHelper.clamp(pitch, -45.0f, 45.0f);
 
-            float slowYawSpeed = 50.0f + (float) (Math.random() * 11.0f);
-            float controlledPitchSpeed = 2.0f + (float) (Math.random() * 2.0f);
+            float slowYawSpeed = 18.0f + (float) (Math.random() * 6.0f);
+            float controlledPitchSpeed = 2.0f + (float) (Math.random() * 1.0f);
 
-            Manager.ROTATION.setSmooth(yaw, pitch, 1.7f, slowYawSpeed, controlledPitchSpeed, true);
+            Manager.ROTATION.setSmooth(yaw, pitch, 1.4f, slowYawSpeed, controlledPitchSpeed, true);
 
             if (isSwinging) {
                 attackTarget(mc.player);
@@ -322,7 +324,8 @@ public class AttackAura extends Function {
                     bodyYaw += yawStep;
                     bodyPitch = MathHelper.clamp(bodyPitch + pitchStep, -90f, 90f);
                 }
-                                {
+
+                {
                     prevHeadYaw = headYaw;
                     prevHeadPitch = headPitch;
 
@@ -543,8 +546,7 @@ public class AttackAura extends Function {
 
         Manager.ROTATION.set(ny, np);
     }
-
-    private void funtime(LivingEntity entity) {
+        private void funtime(LivingEntity entity) {
         Vec3d eye = mc.player.getEyePos();
         Vec3d base = entity.getPos();
 
@@ -650,12 +652,17 @@ public class AttackAura extends Function {
             mc.interactionManager.stopUsingItem(mc.player);
         }
 
-     if (sprintreset.is("None") && setting.get("Только критами")
+        if (sprintreset.is("None") && setting.get("Только критами")
                 && !mc.player.isOnGround() && mc.player.fallDistance > 0.05f
                 && mc.player.isSprinting()) {
             mc.player.setSprinting(false);
+                }
+                     if (sprintreset.is("Legit")) {
+            if (mc.player.isSprinting()) {
+                mc.player.setSprinting(false);
+            }
         }
-        
+
         if (sprintreset.is("Rage")) {
             if (((ClientPlayerEntityAccessor) mc.player).getLastSprinting()) {
                 mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
@@ -680,7 +687,15 @@ public class AttackAura extends Function {
             elytraTarget.trueFireWork = true;
             if (elytraTarget.prefer.get()) elytraTarget.nextPhase(target);
         }
+
+        if (sprintreset.is("Rage") && sprintStop && canStartSprint) {
+            if (((ClientPlayerEntityAccessor) mc.player).getLastSprinting()) {
+                mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.START_SPRINTING));
+                mc.player.setSprinting(true);
+            }
+        }
     }
+
     private boolean shouldAttack(LivingEntity e) {
         if (e == null || cpsLimit > System.currentTimeMillis()) return false;
         if (AuraUtil.getDistance(e) > distance.get().doubleValue()) return false;
@@ -688,7 +703,7 @@ public class AttackAura extends Function {
     }
 
     private boolean canAttack() {
-        if (noAttackIfEat.            get() && mc.player.isUsingItem() && !mc.player.getActiveItem().isOf(Items.SHIELD)) return false;
+        if (noAttackIfEat.get() && mc.player.isUsingItem() && !mc.player.getActiveItem().isOf(Items.SHIELD)) return false;
 
         if (System.currentTimeMillis() < cpsLimit
                 || (!(mc.player.getMainHandStack().isOf(Items.MACE))
@@ -769,4 +784,4 @@ public class AttackAura extends Function {
         }
         return p;
     }
-                }
+}

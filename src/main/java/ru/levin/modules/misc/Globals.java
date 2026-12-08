@@ -5,7 +5,6 @@ import ru.levin.events.Event;
 import ru.levin.events.impl.EventUpdate;
 import ru.levin.manager.ClientManager;
 import ru.levin.manager.Manager;
-import ru.levin.manager.apiManager.ClientAPI;
 import ru.levin.modules.Function;
 import ru.levin.modules.FunctionAnnotation;
 import ru.levin.modules.Type;
@@ -18,7 +17,6 @@ import java.util.concurrent.ConcurrentHashMap;
 @FunctionAnnotation(name = "Globals", type = Type.Misc)
 public class Globals extends Function {
 
-    private ClientAPI clientAPI;
     private final int port = 13599;
     private String playerName;
 

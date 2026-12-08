@@ -104,6 +104,8 @@ public class AttackAura extends Function {
     private long lastHitMs = 0L;
     private int preSprintTicks = 0;
     private boolean blockInput = false;
+    private boolean slowDown = false;
+    private double lastTargetDist = 0.0;
 
     private final AimDrift aimDrift = new AimDrift();
 
@@ -162,6 +164,10 @@ public class AttackAura extends Function {
                 e.setMovementForward(0f);
                 e.setMovementStrafe(0f);
                 e.setSprint(false);
+            } else if (sprintreset.is("None") && slowDown && e.getMovementForward() > 0) {
+                // hedef yakın ve kaçmıyorsa yavaşla — crit mesafesine gir
+                e.setMovementForward(0.3f);
+                e.setSprint(false);
             }
             if (correction.get() && correctionType.is("Free")) {
                 MoveUtil.fixMovement(e, Manager.FUNCTION_MANAGER.autoPotion.isActivePotion ? Manager.ROTATION.getPitch() : Manager.ROTATION.getYaw());
@@ -177,16 +183,31 @@ public class AttackAura extends Function {
         }
 
         if (event instanceof EventUpdate) {
-            blockInput = false; // her tick başında sıfırla, attackTarget set edecek
+            blockInput = false;
 
             if (target == null || !isValidTarget(target)) {
                 target = findTarget();
             }
 
             if (target == null) {
+                slowDown = false;
+                lastTargetDist = 0.0;
                 Manager.ROTATION.set(player.getYaw(), player.getPitch());
                 cpsLimit = System.currentTimeMillis();
                 return;
+            }
+
+            // Yavaşlama kararı: hedef 5 blok içinde, kaçmıyor ve Hız II var
+            if (sprintreset.is("None") && setting.get("Только критами")) {
+                double currentDist = AuraUtil.getDistance(target);
+                boolean notFleeing = currentDist <= lastTargetDist + 0.05;
+                net.minecraft.entity.effect.StatusEffectInstance speedEffect =
+                        mc.player.getStatusEffect(StatusEffects.SPEED);
+                boolean hasSpeedII = speedEffect != null && speedEffect.getAmplifier() >= 1;
+                slowDown = currentDist <= 5.0 && notFleeing && hasSpeedII;
+                lastTargetDist = currentDist;
+            } else {
+                slowDown = false;
             }
 
             handleAttackAndRotation(target);

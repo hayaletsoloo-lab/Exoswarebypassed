@@ -266,7 +266,9 @@ public class AttackAura extends Function {
         boolean noPotion = !Manager.FUNCTION_MANAGER.autoPotion.isActivePotion;
 
         if (handleElytraRotation(t)) {
-            if (canAttackNow && passRay && noPotion) attackTarget(mc.player);
+            ElytraTarget ely = Manager.FUNCTION_MANAGER.elytraTarget;
+            boolean ghostSafe = !ely.mode.is("Gelismis") || ely.canHitInFront(t);
+            if (canAttackNow && passRay && noPotion && ghostSafe) attackTarget(mc.player);
             return;
         }
 
@@ -653,11 +655,10 @@ public class AttackAura extends Function {
             mc.interactionManager.stopUsingItem(mc.player);
         }
 
-        if (sprintreset.is("None") && setting.get("Только критами")) {
-            boolean falling = !mc.player.isOnGround()
-                    && mc.player.getVelocity().y < -0.08
-                    && mc.player.fallDistance > 0.0f;
-            if (!falling) return;
+        if (sprintreset.is("None") && setting.get("Только критами")
+                && !mc.player.isOnGround() && mc.player.fallDistance > 0.0f
+                && mc.player.isSprinting()) {
+            mc.player.setSprinting(false);
         }
 
         if (sprintreset.is("Legit")) {

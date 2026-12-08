@@ -163,11 +163,7 @@ public class AttackAura extends Function {
         }
 
         if (event instanceof EventSprint sprint) {
-            if (sprintreset.is("Legit")) {
-                if (canAttack() && target != null && player.isSprinting()) {
-                    sprint.setSprinting(false);
-                }
-            }
+            // Sprintreset kullanilmadan akis korunur
         }
 
         if (event instanceof EventUpdate) {
@@ -257,7 +253,8 @@ public class AttackAura extends Function {
         }
         return list.get(0);
     }
-        private void handleAttackAndRotation(LivingEntity t) {
+
+    private void handleAttackAndRotation(LivingEntity t) {
         float currYaw = Manager.ROTATION.getYaw();
         float currPitch = Manager.ROTATION.getPitch();
 
@@ -517,7 +514,7 @@ public class AttackAura extends Function {
             double dx = p.x - eye.x;
             double dy = p.y - eye.y;
             double dz = p.z - eye.z;
-            float pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
+            float pitch = (float) -Math.toDegrees(Math.atan2(dy,Math.sqrt(dx * dx + dz * dz)));
             float pitchDelta = Math.abs(pitch - currPitch);
             if (pitchDelta < bestPitchDelta) {
                 bestPitchDelta = pitchDelta;
@@ -547,7 +544,8 @@ public class AttackAura extends Function {
 
         Manager.ROTATION.set(ny, np);
     }
-        private void funtime(LivingEntity entity) {
+
+    private void funtime(LivingEntity entity) {
         Vec3d eye = mc.player.getEyePos();
         Vec3d base = entity.getPos();
 
@@ -651,18 +649,6 @@ public class AttackAura extends Function {
 
         if (setting.get("Отжим щита") && mc.player.isBlocking()) {
             mc.interactionManager.stopUsingItem(mc.player);
-        }
-
-        if (sprintreset.is("None") && setting.get("Только критами")
-                && !mc.player.isOnGround() && mc.player.fallDistance > 0.0f
-                && mc.player.isSprinting()) {
-            mc.player.setSprinting(false);
-        }
-
-        if (sprintreset.is("Legit")) {
-            if (mc.player.isSprinting()) {
-                mc.player.setSprinting(false);
-            }
         }
 
         if (sprintreset.is("Rage")) {

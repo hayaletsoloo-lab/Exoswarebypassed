@@ -236,9 +236,9 @@ private void handleAttackAndRotation(LivingEntity t) {
         float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
         float pitch = (float) -Math.toDegrees(Math.atan2(dy, hDist));
         
-        float randomYawSpeed = 60f + (float)(Math.random() * 15f);
-        float randomPitchSpeed = 4.0f + (float)(Math.random() * 4.0f);
-        Manager.ROTATION.setSmooth(yaw, pitch, 1.6f, randomYawSpeed, randomPitchSpeed, true);
+        float randomYawSpeed = 55f + (float)(Math.random() * 17f);
+        float randomPitchSpeed = 3.0f + (float)(Math.random() * 3.0f);
+        Manager.ROTATION.setSmooth(yaw, pitch, 1.5f, randomYawSpeed, randomPitchSpeed, true);
         
         if (isSwinging) attackTarget(mc.player);
         return;

@@ -6,7 +6,7 @@ import java.util.Random;
 
 public class AimDrift {
     private static final int MIN_SEGMENT = 10;
-    private static final int MAX_SEGMENT = 24
+    private static final int MAX_SEGMENT = 24;
     private static final float VERTICAL_CENTRE = 0.68f; 
     private static final float VERTICAL_REACH = 0.15f;
     private static final float SWING_TIGHTEN = 0.4f;

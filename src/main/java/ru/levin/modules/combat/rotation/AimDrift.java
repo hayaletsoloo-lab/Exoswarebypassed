@@ -26,8 +26,8 @@ public class AimDrift {
     private float z = 0.5f;
 
     x = 0.5f + spline(px, t) * 0.5f * reach;
-    z = 0.5f + spline(pz, t) * 0.5f * reach;
-    y = VERTICAL_CENTRE + spline(py, t) * VERTICAL_CENTRE * reach;
+    y = 0.5f + spline(pz, t) * 0.5f * reach;
+    z = VERTICAL_CENTRE + spline(py, t) * VERTICAL_CENTRE * reach;
 
     private final Random random = new Random();
     private int tick = 0;
@@ -47,7 +47,7 @@ public class AimDrift {
         this.tick = 0;
         this.x = 0.5f;
         this.y = VERTICAL_CENTRE;
-        this.z = 0 5f;
+        this.z = 0.5f;
         updateTargets(false);
     }
 

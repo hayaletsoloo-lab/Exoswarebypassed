@@ -17,10 +17,17 @@ public class AimDrift {
     private final float[] px = new float[4];
     private final float[] py = new float[4];
     private final float[] pz = new float[4];
+
+    private float t;
+    private float step = 0.08f;
     
-    private float curX = 0.08f;
-    private float curY = VERTICAL_CENTRE;
-    private float curZ = 0.08f;
+    private float x = 0.5f;
+    private float y = VERTICAL_CENTRE;
+    private float z = 0.5f;
+
+    x = 0.5f + spline(px, t) * 0.5f * reach;
+    z = 0.5f + spline(pz, t) * 0.5f * reach;
+    y = VERTICAL_CENTRE + spline(py, t) * VERTICAL_CENTRE * reach;
 
     private final Random random = new Random();
     private int tick = 0;
@@ -38,18 +45,18 @@ public class AimDrift {
 
     private void reset() {
         this.tick = 0;
-        this.curX = 0f;
-        this.curY = VERTICAL_CENTRE;
-        this.curZ = 0f;
+        this.x = 0.5f;
+        this.y = VERTICAL_CENTRE;
+        this.z = 0 5f;
         updateTargets(false);
     }
 
     private void updateTargets(boolean isSwinging) {
         //kendi elimle yazmayi denedim
         float currentReach = isSwinging ? (VERTICAL_REACH * SWING_TIGHTEN) : VERTICAL_REACH;
-        px[0] = (float) (random.nextGaussian() * 0.08f); 
+        px[0] = (float) (random.nextGaussian() * 0.5f); 
         py[0] = VERTICAL_CENTRE + (float) (random.nextGaussian() * currentReach);
-        pz[0] = (float) (random.nextGaussian() * 0.08f);
+        pz[0] = (float) (random.nextGaussian() * 0.5f);
     }
 
     public Vec3d getDriftPosition(LivingEntity entity, boolean isSwinging) {
@@ -63,13 +70,13 @@ public class AimDrift {
 
         float lerpSpeed = isSwinging ? 0.6f : 0.3f;
 
-        curX += (px[0] - curX) * lerpSpeed;
-        curY += (py[0] - curY) * lerpSpeed;
-        curZ += (pz[0] - curZ) * lerpSpeed;
+        x += (px[0] - x) * lerpSpeed;
+        y += (py[0] - y) * lerpSpeed;
+        z += (pz[0] - z) * lerpSpeed;
 
-        double x = entity.getX() + (curX * entity.getWidth());
-        double y = entity.getY() + (entity.getHeight() * curY);
-        double z = entity.getZ() + (curZ * entity.getWidth());
+        double x = entity.getx() + (x * entity.getWidth());
+        double y = entity.gety() + (entity.getHeight() * y);
+        double z = entity.getz() + (z * entity.getWidth());
 
         return new Vec3d(x, y, z);
     }

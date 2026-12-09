@@ -5,8 +5,13 @@ import net.minecraft.util.math.Vec3d;
 import java.util.Random;
 
 public class AimDrift {
+    private static final int MIN_SEGMENT = 10;
+    private static final int MAX_SEGMENT = 24
     private static final float VERTICAL_CENTRE = 0.68f; 
-    private static final float VERTICAL_VARIANCE = 0.15f; 
+    private static final float VERTICAL_REACH = 0.15f;
+    private static final float SWING_TIGHTEN = 0.4f;
+
+    private int owner = Integer.MIN_VALUE;
 
     private LivingEntity target;
     private final float[] px = new float[4];
@@ -36,12 +41,14 @@ public class AimDrift {
         this.curX = 0f;
         this.curY = VERTICAL_CENTRE;
         this.curZ = 0f;
-        updateTargets();
+        updateTargets(false);
     }
 
-    private void updateTargets() {
+    private void updateTargets(boolean isSwinging) {
+        //kendi elimle yazmayi denedim
+        float currentReach = isSwinging ? (VERTICAL_REACH * SWING_TIGHTEN) : VERTICAL_REACH;
         px[0] = (float) (random.nextGaussian() * 0.08f); 
-        py[0] = VERTICAL_CENTRE + (float) (random.nextGaussian() * 0.08f);
+        py[0] = VERTICAL_CENTRE + (float) (random.nextGaussian() * currentReach);
         pz[0] = (float) (random.nextGaussian() * 0.08f);
     }
 
@@ -51,7 +58,7 @@ public class AimDrift {
         tick++;
         if (tick >= 6) {
             tick = 0;
-            updateTargets();
+            updateTargets(isSwinging);
         }
 
         float lerpSpeed = isSwinging ? 0.6f : 0.3f;

@@ -335,10 +335,10 @@ public class AttackAura extends Function {
             float pitch = (float) -Math.toDegrees(Math.atan2(dy, hDist));
             pitch = MathHelper.clamp(pitch, -45.0f, 45.0f);
 
-            float slowYawSpeed = 40.0f + (float) (Math.random() * 20.0f);
-            float controlledPitchSpeed = 8.0f + (float) (Math.random() * 2.0f);
+            float slowYawSpeed = 20.0f + (float) (Math.random() * 15.0f);
+            float controlledPitchSpeed = 3.0f + (float) (Math.random() * 2.0f);
 
-            Manager.ROTATION.setSmooth(yaw, pitch, 1.7f, slowYawSpeed, controlledPitchSpeed, true);
+            Manager.ROTATION.setSmooth(yaw, pitch, 1.5f, slowYawSpeed, controlledPitchSpeed, true);
 
             if (isSwinging) {
                 attackTarget(mc.player);

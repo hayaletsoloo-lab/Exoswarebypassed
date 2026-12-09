@@ -21,14 +21,15 @@ public class AimDrift {
     private float t;
     private float step = 0.08f;
     
-    private float x = 0.5f;
-    private float y = VERTICAL_CENTRE;
-    private float z = 0.5f;
+    public float x = 0.5f;
+    public float y = VERTICAL_CENTRE;
+    public float z = 0.5f;
 
-    x = 0.5f + spline(px, t) * 0.5f * reach;
-    y = 0.5f + spline(pz, t) * 0.5f * reach;
-    z = VERTICAL_CENTRE + spline(py, t) * VERTICAL_CENTRE * reach;
-
+    public float x = 0.5f + spline(px, t) * 0.5f * reach;
+    public float y = 0.5f + spline(py, t) * 0.5f * reach;
+    public float z = VERTICAL_CENTRE + spline(pz, t) * VERTICAL_CENTRE * reach;
+        
+    
     private final Random random = new Random();
     private int tick = 0;
 

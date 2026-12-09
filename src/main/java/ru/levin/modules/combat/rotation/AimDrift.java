@@ -25,11 +25,6 @@ public class AimDrift {
     public float y = VERTICAL_CENTRE;
     public float z = 0.5f;
 
-    public float x = 0.5f + spline(px, t) * 0.5f * reach;
-    public float y = 0.5f + spline(py, t) * 0.5f * reach;
-    public float z = VERTICAL_CENTRE + spline(pz, t) * VERTICAL_CENTRE * reach;
-        
-    
     private final Random random = new Random();
     private int tick = 0;
 

@@ -70,10 +70,11 @@ public class AimDrift {
         y += (py[0] - y) * lerpSpeed;
         z += (pz[0] - z) * lerpSpeed;
 
-        double x = entity.getx() + (x * entity.getWidth());
-        double y = entity.gety() + (entity.getHeight() * y);
-        double z = entity.getz() + (z * entity.getWidth());
-
-        return new Vec3d(x, y, z);
+        return new Vec3d(
+    entity.getX() + (x * entity.getWidth()),
+    entity.getY() + (entity.getHeight() * y),
+    entity.getZ() + (z * entity.getWidth())
+);
+        
     }
 }

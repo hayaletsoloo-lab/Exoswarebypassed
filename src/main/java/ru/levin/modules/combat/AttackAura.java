@@ -314,7 +314,7 @@ public class AttackAura extends Function {
 
         if (handleElytraRotation(t)) {
             ElytraTarget ely = Manager.FUNCTION_MANAGER.elytraTarget;
-            boolean ghostSafe = ely.isHitSafe(t);
+            boolean ghostSafe = ely.isHitSafe(LivingEntity t);
             if (canAttackNow && passRay && noPotion && ghostSafe) attackTarget(mc.player);
             return;
         }

@@ -61,6 +61,7 @@ public class AttackAura extends Function {
             "FunTime",
             "SpookyTime",
             "Snap",
+            "LegitSnap",
             "KoopinAc",
             "LonyGrief",
             "1.8.8"
@@ -89,6 +90,7 @@ public class AttackAura extends Function {
     private final SliderSetting rotateDistance = new SliderSetting("Радиус обнаружения", 5f, 0.0f, 10f, 0.1f);
 
     private final SliderSetting elytraDistance = new SliderSetting("Радиус на элитрах", 40f, 0f, 80f, 1f);
+    private final BooleanSetting clientLook = new BooleanSetting("Client Look", false);
     private final SliderSetting axeSlotPref = new SliderSetting("Balta Slotu (0=Oto)", 0f, 0f, 9f, 1f);
     private final SliderSetting snapSpeed = new SliderSetting("Скорость снапов", 150, 50, 300, 50f, () -> mode.is("Snap"));
 
@@ -105,6 +107,8 @@ public class AttackAura extends Function {
     private long lastHitMs = 0L;
     private int preSprintTicks = 0;
     private boolean blockInput = false;
+    private boolean lookActive = false;
+    private float savedYaw, savedPitch, writtenYaw, writtenPitch;
     private boolean slowDown = false;
     private double lastTargetDist = 0.0;
 
@@ -143,6 +147,7 @@ public class AttackAura extends Function {
                 elytraDistance,
                 snapSpeed,
                 axeSlotPref,
+                clientLook,
                 correction,
                 correctionType,
                 sprintreset,
@@ -201,6 +206,7 @@ public class AttackAura extends Function {
         }
 
         if (event instanceof EventUpdate) {
+            restoreClientLook();
             blockInput = false;
 
             if (target == null || !isValidTarget(target)) {
@@ -229,6 +235,7 @@ public class AttackAura extends Function {
             }
 
             handleAttackAndRotation(target);
+            applyClientLook();
         }
 
         if (event instanceof EventMotion motion) {
@@ -244,6 +251,7 @@ public class AttackAura extends Function {
 
     @Override
     protected void onDisable() {
+        restoreClientLook();
         if (target != null && isValidTarget(target)) {
             String modeName = mode.get();
             if (modeName.equals("FunTime") || modeName.equals("HollyWorld") || modeName.equals("ReallyWorld")) {
@@ -335,10 +343,10 @@ public class AttackAura extends Function {
             float pitch = (float) -Math.toDegrees(Math.atan2(dy, hDist));
             pitch = MathHelper.clamp(pitch, -45.0f, 45.0f);
 
-            float slowYawSpeed = 25.0f + (float) (Math.random() * 10.0f);
-            float controlledPitchSpeed = 1.0f + (float) (Math.random() * 4.0f);
+            float slowYawSpeed = 18.0f + (float) (Math.random() * 6.0f);
+            float controlledPitchSpeed = 2.0f + (float) (Math.random() * 1.0f);
 
-            Manager.ROTATION.setSmooth(yaw, pitch, 1.5f, slowYawSpeed, controlledPitchSpeed, true);
+            Manager.ROTATION.setSmooth(yaw, pitch, 1.4f, slowYawSpeed, controlledPitchSpeed, true);
 
             if (isSwinging) {
                 attackTarget(mc.player);
@@ -516,6 +524,22 @@ public class AttackAura extends Function {
             return;
         }
 
+        if (mode.is("LegitSnap")) {
+            // Cooldown dolunca nişan al. Vuruş ancak önceki tick'te gönderilen rotasyon zaten hedefin üstündeyse atılır.
+            boolean ready = canAttackNow && canAttack() && noPotion;
+            if (ready) {
+                boolean onTarget = RayTraceUtil.getMouseOver(t, currYaw, currPitch, distance.get().floatValue()) == t;
+                if (onTarget) {
+                    attackTarget(mc.player);
+                    lastHitMs = System.currentTimeMillis();
+                }
+                snapTo(t);
+            } else {
+                Manager.ROTATION.set(mc.player.getYaw(), mc.player.getPitch());
+            }
+            return;
+        }
+
         if (mode.is("Snap")) {
             if (canAttackNow && canAttack() && passRay && noPotion) {
                 attackTarget(mc.player);
@@ -537,6 +561,38 @@ public class AttackAura extends Function {
 
     private float pitchStep(float diff, float limit) {
         return MathHelper.clamp(diff, -limit, limit);
+    }
+
+    private void snapTo(LivingEntity entity) {
+        Vec3d tp = predictPos(entity);
+        double dx = tp.x - mc.player.getX();
+        double dy = (tp.y + entity.getEyeHeight(entity.getPose()) / 2.0) - (mc.player.getY() + mc.player.getEyeHeight(mc.player.getPose()));
+        double dz = tp.z - mc.player.getZ();
+
+        float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
+        float pitch = MathHelper.clamp((float) -Math.toDegrees(Math.atan2(dy, Math.hypot(dx, dz))), -89.9f, 89.9f);
+        Manager.ROTATION.setSmooth(yaw, pitch, 1.0f, 180f, 90f, true);
+    }
+
+    // Client Look: kamerayı aura'nın baktığı yere çevirir, bir sonraki tick başında gerçek bakışa geri verir (fare hareketi korunur).
+    private void applyClientLook() {
+        if (!clientLook.get() || mc.player == null) return;
+        savedYaw = mc.player.getYaw();
+        savedPitch = mc.player.getPitch();
+        writtenYaw = Manager.ROTATION.getYaw();
+        writtenPitch = Manager.ROTATION.getPitch();
+        mc.player.setYaw(writtenYaw);
+        mc.player.setPitch(writtenPitch);
+        lookActive = true;
+    }
+
+    private void restoreClientLook() {
+        if (!lookActive || mc.player == null) return;
+        savedYaw += MathHelper.wrapDegrees(mc.player.getYaw() - writtenYaw);
+        savedPitch = MathHelper.clamp(savedPitch + (mc.player.getPitch() - writtenPitch), -90f, 90f);
+        mc.player.setYaw(savedYaw);
+        mc.player.setPitch(savedPitch);
+        lookActive = false;
     }
 
     private void setRotation(LivingEntity entity, boolean applyGcd) {

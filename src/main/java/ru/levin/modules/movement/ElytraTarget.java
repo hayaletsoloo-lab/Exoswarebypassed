@@ -1,13 +1,6 @@
 package ru.levin.modules.movement;
 
-import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.decoration.ArmorStandEntity;
-import net.minecraft.entity.mob.MobEntity;
-import net.minecraft.entity.mob.Monster;
-import net.minecraft.entity.passive.AnimalEntity;
-import net.minecraft.entity.passive.VillagerEntity;
-import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.util.Hand;
@@ -30,21 +23,20 @@ import java.util.concurrent.ThreadLocalRandom;
 @FunctionAnnotation(name = "ElytraTarget", desc = "Elytra rotation, predict and silent firework", type = Type.Move)
 public class ElytraTarget extends Function {
 
-    // Sadece Predict ve Firework ayarları
+    // Predict settings
     private final BooleanSetting predict       = new BooleanSetting("Predict", true);
     private final SliderSetting predictTicks   = new SliderSetting("Predict Ticks", 3.0f, 0.5f, 8.0f, 0.25f, predict::get);
     private final SliderSetting predictLong    = new SliderSetting("Predict Long", 1.25f, 0.2f, 3.0f, 0.05f, predict::get);
 
+    // Firework settings (Delay + Jitter only)
     private final BooleanSetting autoFirework  = new BooleanSetting("Auto Firework", true);
-    private final SliderSetting catchUpDist    = new SliderSetting("Catch-Up Dist", 6.0f, 3.5f, 15.0f, 0.5f, autoFirework::get);
-    private final SliderSetting fireworkDelay  = new SliderSetting("Firework Delay", 10f, 1f, 20f, 1f, autoFirework::get);
-    private final SliderSetting fireworkJitter = new SliderSetting("Firework Jitter (ms)", 140f, 0f, 400f, 10f, autoFirework::get);
-    private final SliderSetting returnDelayMs  = new SliderSetting("Return Delay (ms)", 95f, 60f, 180f, 5f, autoFirework::get);
+    private final SliderSetting fireworkDelay  = new SliderSetting("Firework Delay", 6f, 1f, 20f, 1f, autoFirework::get);
+    private final SliderSetting fireworkJitter = new SliderSetting("Firework Jitter (ms)", 130f, 0f, 400f, 10f, autoFirework::get);
 
-    // Sabit / ayarsız AimDrift ve tam hitbox sınırları
+    // Fixed / non-configurable AimDrift and full-hitbox bounds
     private final AimDrift aimDrift = new AimDrift();
     private static final double FIXED_HITBOX_PAD = 0.02;
-    private static final double SCAN_RANGE = 48.0;
+    private static final long FIXED_RETURN_DELAY_MS = 95L;
 
     private float lastYawStep = 0f;
     private float lastPitchStep = 0f;
@@ -68,10 +60,8 @@ public class ElytraTarget extends Function {
                 predictTicks,
                 predictLong,
                 autoFirework,
-                catchUpDist,
                 fireworkDelay,
-                fireworkJitter,
-                returnDelayMs
+                fireworkJitter
         );
         this.currentCycleDelayMs = computeNextDelayMs();
     }
@@ -104,11 +94,10 @@ public class ElytraTarget extends Function {
             return;
         }
 
-        // Fişek, AttackAura kapalıyken bile hedefe yaklaşmak/yakalamak için çalışır
-        LivingEntity fireworkTarget = resolveFireworkTarget();
-        tickSilentFirework(fireworkTarget);
+        // Runs independently while gliding without requiring AttackAura
+        tickSilentFirework();
 
-        // Rotasyon ve aim yalnızca AttackAura aktif ve geçerli hedef varken çalışır
+        // Rotation only runs when AttackAura is active with a valid target
         LivingEntity rotationTarget = resolveActiveAuraTarget();
         if (rotationTarget == null) {
             resetRotationState();
@@ -119,7 +108,7 @@ public class ElytraTarget extends Function {
         stepRotation(aimPoint);
     }
 
-    // --- Dış Modüller İçin Metotlar ---
+    // --- External Module Hooks ---
 
     public boolean isRocketBusy() {
         return rocketStep != RocketStep.IDLE;
@@ -152,7 +141,7 @@ public class ElytraTarget extends Function {
         return canHitDuringPredict(target, clampedReach);
     }
 
-    // --- Hedef Çözümleme ---
+    // --- Rotation Target Resolution ---
 
     private LivingEntity resolveActiveAuraTarget() {
         if (Manager.FUNCTION_MANAGER == null || Manager.FUNCTION_MANAGER.attackAura == null) {
@@ -163,55 +152,13 @@ public class ElytraTarget extends Function {
             return null;
         }
         LivingEntity t = aura.target;
-        return isValidLivingTarget(t) ? t : null;
-    }
-
-    private LivingEntity resolveFireworkTarget() {
-        LivingEntity auraTarget = resolveActiveAuraTarget();
-        if (auraTarget != null) {
-            return auraTarget;
-        }
-
-        if (Manager.SYNC_MANAGER == null || Manager.SYNC_MANAGER.getEntities() == null) {
+        if (t == null || !t.isAlive() || t.isDead() || t == mc.player) {
             return null;
         }
-
-        LivingEntity nearest = null;
-        double bestDistSq = SCAN_RANGE * SCAN_RANGE;
-
-        for (Entity entity : Manager.SYNC_MANAGER.getEntities()) {
-            if (!(entity instanceof LivingEntity living)) continue;
-            if (!isValidLivingTarget(living)) continue;
-
-            double distSq = mc.player.squaredDistanceTo(living);
-            if (distSq <= bestDistSq) {
-                bestDistSq = distSq;
-                nearest = living;
-            }
-        }
-
-        return nearest;
+        return t;
     }
 
-    private boolean isValidLivingTarget(LivingEntity entity) {
-        if (mc.player == null || entity == null || entity == mc.player) return false;
-        if (!entity.isAlive() || entity.isDead()) return false;
-        if (entity instanceof ArmorStandEntity) return false;
-        if (entity instanceof VillagerEntity || entity instanceof MobEntity || entity instanceof AnimalEntity || entity instanceof Monster) {
-            return false;
-        }
-        if (Manager.FUNCTION_MANAGER != null && Manager.FUNCTION_MANAGER.antiBot != null
-                && Manager.FUNCTION_MANAGER.antiBot.check(entity)) {
-            return false;
-        }
-        if (entity instanceof PlayerEntity pe && Manager.FRIEND_MANAGER != null
-                && Manager.FRIEND_MANAGER.isFriend(pe.getName().getString())) {
-            return false;
-        }
-        return true;
-    }
-
-    // --- Ayarsız AimDrift + Full Hitbox + Predict ---
+    // --- Fixed AimDrift + Full Hitbox + Predict ---
 
     private Vec3d resolveFullHitboxAimDriftPoint(LivingEntity target) {
         Box fullBox = target.getBoundingBox();
@@ -341,7 +288,7 @@ public class ElytraTarget extends Function {
         return (float) (f * f * f * 1.2);
     }
 
-    // --- Dahili Predict Hit Doğrulaması ---
+    // --- Internal Predict Hit Validation ---
 
     private boolean canHitDuringPredict(LivingEntity target, double maxReach) {
         Vec3d eyePos = mc.player.getEyePos();
@@ -396,7 +343,7 @@ public class ElytraTarget extends Function {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
-    // --- Silent Fişek ---
+    // --- Standalone Silent Firework (Delay + Jitter) ---
 
     private void syncWeaponCooldownProtection() {
         if (mc.player == null) {
@@ -407,19 +354,20 @@ public class ElytraTarget extends Function {
     }
 
     private long computeNextDelayMs() {
-        long baseDelayMs = fireworkDelay.get().longValue() * 100L;
+        long baseDelayMs = Math.max(100L, fireworkDelay.get().longValue() * 100L);
         long jitterRange = Math.max(0L, fireworkJitter.get().longValue());
 
         if (jitterRange == 0L) {
-            return Math.max(100L, baseDelayMs);
+            return baseDelayMs;
         }
 
-        long delta = ThreadLocalRandom.current().nextLong(-jitterRange, jitterRange + 1L);
-        long minFloor = Math.min(100L, baseDelayMs);
-        return Math.max(minFloor, baseDelayMs + delta);
+        long extraJitter = ThreadLocalRandom.current().nextLong(0L, 25L);
+        long delta = ThreadLocalRandom.current().nextLong(-jitterRange, jitterRange + 1L) + extraJitter;
+        long minSafeMs = Math.min(100L, baseDelayMs);
+        return Math.max(minSafeMs, baseDelayMs + delta);
     }
 
-    private void tickSilentFirework(LivingEntity target) {
+    private void tickSilentFirework() {
         if (!autoFirework.get() || mc.player == null || mc.world == null || mc.interactionManager == null) {
             abortRocketSequence();
             return;
@@ -434,7 +382,6 @@ public class ElytraTarget extends Function {
 
         switch (rocketStep) {
             case IDLE -> {
-                if (target == null) return;
                 if (now - lastRocketMs < currentCycleDelayMs) return;
 
                 if (mc.player.getOffHandStack().isOf(Items.FIREWORK_ROCKET)) {
@@ -466,7 +413,7 @@ public class ElytraTarget extends Function {
 
             case USED_WAIT_RESTORE -> {
                 long returnJitter = ThreadLocalRandom.current().nextLong(5L, 30L);
-                if (now - stepTimestamp >= returnDelayMs.get().longValue() + returnJitter) {
+                if (now - stepTimestamp >= FIXED_RETURN_DELAY_MS + returnJitter) {
                     if (mc.getNetworkHandler() != null && activeClientSlot >= 0 && activeClientSlot <= 8) {
                         mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(activeClientSlot));
                     }
@@ -497,4 +444,4 @@ public class ElytraTarget extends Function {
         }
         return -1;
     }
-                                             }
+}

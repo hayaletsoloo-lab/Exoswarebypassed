@@ -261,7 +261,8 @@ public class AttackAura extends Function {
         cpsLimit = System.currentTimeMillis();
         super.onDisable();
     }
-        private boolean isValidTarget(LivingEntity entity) {
+    // --- Satır 251 - 500 ---
+    private boolean isValidTarget(LivingEntity entity) {
         if (entity == null || entity.isDead() || !entity.isAlive() || entity == mc.player) return false;
 
         double dist = AuraUtil.getDistance(entity);
@@ -312,14 +313,24 @@ public class AttackAura extends Function {
         float currYaw = Manager.ROTATION.getYaw();
         float currPitch = Manager.ROTATION.getPitch();
 
+        ElytraTarget ely = Manager.FUNCTION_MANAGER.elytraTarget;
+        boolean elytraActive = ely != null && ely.isState() && mc.player != null && mc.player.isGliding();
+
+        // Fişek slot değişimi sırasında kılıç cooldown'unu ve vuruş akışını bölmemek için bekle
+        if (elytraActive && ely.isRocketBusy()) {
+            return;
+        }
+
         boolean canAttackNow = shouldAttack(t);
-        boolean passRay = !raycast.get() || RayTraceUtil.getMouseOver(t, currYaw, currPitch, distance.get().floatValue()) == t;
+        boolean passRay = elytraActive
+                ? ely.allowPredictHit(t, distance.get().doubleValue())
+                : (!raycast.get() || RayTraceUtil.getMouseOver(t, currYaw, currPitch, distance.get().floatValue()) == t);
         boolean noPotion = !Manager.FUNCTION_MANAGER.autoPotion.isActivePotion;
 
         if (handleElytraRotation(t)) {
-            ElytraTarget ely = Manager.FUNCTION_MANAGER.elytraTarget;
-            boolean ghostSafe = ely.isHitSafe(t);
-            if (canAttackNow && passRay && noPotion && ghostSafe) attackTarget(mc.player);
+            if (canAttackNow && passRay && noPotion) {
+                attackTarget(mc.player);
+            }
             return;
         }
 
@@ -509,7 +520,7 @@ public class AttackAura extends Function {
 
             return;
         }
-
+        // --- Satır 501 - 750 ---
         if (mode.is("HollyWorld")) {
             if (canAttackNow && canAttack() && passRay && noPotion) {
                 hollyworld(t, true);
@@ -553,7 +564,8 @@ public class AttackAura extends Function {
         }
         setRotation(t, true);
     }
-        private float pitchStep(float diff, float limit) {
+
+    private float pitchStep(float diff, float limit) {
         return MathHelper.clamp(diff, -limit, limit);
     }
 
@@ -705,7 +717,7 @@ public class AttackAura extends Function {
 
         Manager.ROTATION.setSmooth(finalYaw, finalPitch, 1.1f, 180f, 15f, true);
     }
-
+   // --- Satır 751 - Son ---
     private void hollyworld(LivingEntity entity, boolean force) {
         Vec3d eye = mc.player.getEyePos();
         Vec3d base = entity.getPos();
@@ -730,15 +742,16 @@ public class AttackAura extends Function {
 
     private boolean handleElytraRotation(LivingEntity t) {
         ElytraTarget ely = Manager.FUNCTION_MANAGER.elytraTarget;
-        if (ely.state && mc.player.isGliding()) {
-            if (ely.mode.is("Legit") || ely.mode.is("TuxKopter")) ely.overtakingElytra(t, false);
-            else ely.targetDefault(t, false);
-            return true;
-        }
-        return false;
+        // ElytraTarget kendi onEvent akışında AimDrift + Predict rotasyonunu yönetir; çakışma olmasın diye true döner
+        return ely != null && ely.isState() && mc.player != null && mc.player.isGliding();
     }
 
     public void attackTarget(PlayerEntity player) {
+        ElytraTarget elytraTarget = Manager.FUNCTION_MANAGER.elytraTarget;
+        if (elytraTarget != null && elytraTarget.isState() && elytraTarget.isRocketBusy()) {
+            return;
+        }
+
         boolean sprintStop = false;
         boolean canStartSprint = mc.player.input.movementForward > 0
                 && !mc.player.hasStatusEffect(StatusEffects.BLINDNESS)
@@ -781,10 +794,8 @@ public class AttackAura extends Function {
         mc.interactionManager.attackEntity(player, target);
         mc.player.swingHand(MAIN_HAND);
 
-        ElytraTarget elytraTarget = Manager.FUNCTION_MANAGER.elytraTarget;
-        if (elytraTarget.mode.is("Legit") || elytraTarget.mode.is("TuxKopter")) {
-            elytraTarget.trueFireWork = true;
-            if (elytraTarget.prefer.get()) elytraTarget.nextPhase(target);
+        if (elytraTarget != null && elytraTarget.isState()) {
+            elytraTarget.notifyAttackPerformed();
         }
 
         if (sprintreset.is("Rage") && sprintStop && canStartSprint) {
@@ -890,3 +901,5 @@ public class AttackAura extends Function {
         return p;
     }
 }
+
+    

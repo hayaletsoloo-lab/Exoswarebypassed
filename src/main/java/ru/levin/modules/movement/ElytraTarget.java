@@ -1,6 +1,13 @@
 package ru.levin.modules.movement;
 
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.decoration.ArmorStandEntity;
+import net.minecraft.entity.mob.MobEntity;
+import net.minecraft.entity.mob.Monster;
+import net.minecraft.entity.passive.AnimalEntity;
+import net.minecraft.entity.passive.VillagerEntity;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.util.Hand;
@@ -20,7 +27,7 @@ import ru.levin.modules.setting.SliderSetting;
 import java.util.concurrent.ThreadLocalRandom;
 
 @SuppressWarnings("All")
-@FunctionAnnotation(name = "ElytraTarget", desc = "ElytraTarget rotation, predict and silent firework", type = Type.Move)
+@FunctionAnnotation(name = "ElytraTarget", desc = "Elytra rotation, predict and silent firework", type = Type.Move)
 public class ElytraTarget extends Function {
 
     // Sadece Predict ve Firework ayarları
@@ -37,6 +44,7 @@ public class ElytraTarget extends Function {
     // Sabit / ayarsız AimDrift ve tam hitbox sınırları
     private final AimDrift aimDrift = new AimDrift();
     private static final double FIXED_HITBOX_PAD = 0.02;
+    private static final double SCAN_RANGE = 48.0;
 
     private float lastYawStep = 0f;
     private float lastPitchStep = 0f;
@@ -53,8 +61,6 @@ public class ElytraTarget extends Function {
     private long stepTimestamp = 0L;
     private long lastRocketMs = 0L;
     private long currentCycleDelayMs = 1000L;
-
-    // Silah bekleme durumu koruması için aktif sıra bayrağı
     private boolean preserveCooldownActive = false;
 
     public ElytraTarget() {
@@ -91,22 +97,26 @@ public class ElytraTarget extends Function {
         if (mc.player == null || mc.world == null) return;
         if (!(event instanceof EventUpdate)) return;
 
-        // Fişek geçişi sırasında silah bekleme koruma durumunu güncelle
         syncWeaponCooldownProtection();
 
-        // AttackAura açık değilse veya elitrada süzülmüyorsak çalışma
-        LivingEntity target = resolveAuraTargetIfActive();
-        if (!mc.player.isGliding() || target == null) {
+        if (!mc.player.isGliding()) {
             resetRotationState();
             abortRocketSequence();
             return;
         }
 
-        // Silent fişek sadece AttackAura aktif ve hedef varken çalışır
-        tickSilentFirework(target);
+        // Fişek, AttackAura kapalıyken bile hedefe yaklaşmak/yakalamak için çalışır
+        LivingEntity fireworkTarget = resolveFireworkTarget();
+        tickSilentFirework(fireworkTarget);
 
-        // Ayarsız AimDrift + tam hitbox + predict ile rotasyon
-        Vec3d aimPoint = resolveFullHitboxAimDriftPoint(target);
+        // Rotasyon ve aim yalnızca AttackAura aktif ve geçerli hedef varken çalışır
+        LivingEntity rotationTarget = resolveActiveAuraTarget();
+        if (rotationTarget == null) {
+            resetRotationState();
+            return;
+        }
+
+        Vec3d aimPoint = resolveFullHitboxAimDriftPoint(rotationTarget);
         stepRotation(aimPoint);
     }
 
@@ -143,9 +153,9 @@ public class ElytraTarget extends Function {
         return canHitDuringPredict(target, clampedReach);
     }
 
-    // --- AttackAura Zorunlu Hedef Kontrolü ---
+    // --- Hedef Çözümleme ---
 
-    private LivingEntity resolveAuraTargetIfActive() {
+    private LivingEntity resolveActiveAuraTarget() {
         if (Manager.FUNCTION_MANAGER == null || Manager.FUNCTION_MANAGER.attackAura == null) {
             return null;
         }
@@ -153,11 +163,53 @@ public class ElytraTarget extends Function {
         if (!aura.isState()) {
             return null;
         }
-        LivingEntity target = aura.target;
-        if (target == null || !target.isAlive() || target.isDead() || target == mc.player) {
+        LivingEntity t = aura.target;
+        return isValidLivingTarget(t) ? t : null;
+    }
+
+    private LivingEntity resolveFireworkTarget() {
+        LivingEntity auraTarget = resolveActiveAuraTarget();
+        if (auraTarget != null) {
+            return auraTarget;
+        }
+
+        if (Manager.SYNC_MANAGER == null || Manager.SYNC_MANAGER.getEntities() == null) {
             return null;
         }
-        return target;
+
+        LivingEntity nearest = null;
+        double bestDistSq = SCAN_RANGE * SCAN_RANGE;
+
+        for (Entity entity : Manager.SYNC_MANAGER.getEntities()) {
+            if (!(entity instanceof LivingEntity living)) continue;
+            if (!isValidLivingTarget(living)) continue;
+
+            double distSq = mc.player.squaredDistanceTo(living);
+            if (distSq <= bestDistSq) {
+                bestDistSq = distSq;
+                nearest = living;
+            }
+        }
+
+        return nearest;
+    }
+
+    private boolean isValidLivingTarget(LivingEntity entity) {
+        if (mc.player == null || entity == null || entity == mc.player) return false;
+        if (!entity.isAlive() || entity.isDead()) return false;
+        if (entity instanceof ArmorStandEntity) return false;
+        if (entity instanceof VillagerEntity || entity instanceof MobEntity || entity instanceof AnimalEntity || entity instanceof Monster) {
+            return false;
+        }
+        if (Manager.FUNCTION_MANAGER != null && Manager.FUNCTION_MANAGER.antiBot != null
+                && Manager.FUNCTION_MANAGER.antiBot.check(entity)) {
+            return false;
+        }
+        if (entity instanceof PlayerEntity pe && Manager.FRIEND_MANAGER != null
+                && Manager.FRIEND_MANAGER.isFriend(pe.getName().getString())) {
+            return false;
+        }
+        return true;
     }
 
     // --- Ayarsız AimDrift + Full Hitbox + Predict ---
@@ -345,7 +397,7 @@ public class ElytraTarget extends Function {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
-    // --- Silent Fişek + Silah Cooldown Koruması ---
+    // --- Silent Fişek ---
 
     private void syncWeaponCooldownProtection() {
         if (mc.player == null) {
@@ -383,6 +435,7 @@ public class ElytraTarget extends Function {
 
         switch (rocketStep) {
             case IDLE -> {
+                if (target == null) return;
                 if (now - lastRocketMs < currentCycleDelayMs) return;
 
                 double dist = mc.player.getEyePos().distanceTo(target.getBoundingBox().getCenter());
@@ -452,7 +505,7 @@ public class ElytraTarget extends Function {
 
     private void abortRocketSequence() {
         if (mc != null && mc.getNetworkHandler() != null && activeClientSlot >= 0 && activeClientSlot <= 8) {
-            mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(activeClientSlot));
+                        mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(activeClientSlot));
         }
         activeClientSlot = -1;
         rocketSlot = -1;
@@ -469,4 +522,4 @@ public class ElytraTarget extends Function {
         }
         return -1;
     }
-                }
+}

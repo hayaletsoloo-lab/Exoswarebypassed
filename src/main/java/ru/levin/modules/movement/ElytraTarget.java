@@ -51,7 +51,6 @@ public class ElytraTarget extends Function {
 
     private enum RocketStep {
         IDLE,
-        PACKET_SWITCHED,
         USED_WAIT_RESTORE
     }
 
@@ -438,18 +437,6 @@ public class ElytraTarget extends Function {
                 if (target == null) return;
                 if (now - lastRocketMs < currentCycleDelayMs) return;
 
-                double dist = mc.player.getEyePos().distanceTo(target.getBoundingBox().getCenter());
-                double mySpeed = mc.player.getVelocity().length();
-                double targetSpeed = new Vec3d(
-                        target.getX() - target.prevX,
-                        target.getY() - target.prevY,
-                        target.getZ() - target.prevZ
-                ).length();
-
-                boolean shouldCatchUp = dist >= catchUpDist.get().doubleValue()
-                        || (dist > 4.2 && targetSpeed > mySpeed + 0.08);
-                if (!shouldCatchUp) return;
-
                 if (mc.player.getOffHandStack().isOf(Items.FIREWORK_ROCKET)) {
                     mc.interactionManager.interactItem(mc.player, Hand.OFF_HAND);
                     mc.player.swingHand(Hand.OFF_HAND);
@@ -464,29 +451,17 @@ public class ElytraTarget extends Function {
                 activeClientSlot = mc.player.getInventory().selectedSlot;
                 rocketSlot = foundSlot;
 
-                if (mc.getNetworkHandler() != null && foundSlot != activeClientSlot) {
-                    mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(foundSlot));
-                    stepTimestamp = now;
-                    rocketStep = RocketStep.PACKET_SWITCHED;
-                } else {
+                if (mc.getNetworkHandler() != null) {
+                    if (foundSlot != activeClientSlot) {
+                        mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(foundSlot));
+                    }
                     mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
                     mc.player.swingHand(Hand.MAIN_HAND);
                     lastRocketMs = now;
                     currentCycleDelayMs = computeNextDelayMs();
+                    stepTimestamp = now;
+                    rocketStep = RocketStep.USED_WAIT_RESTORE;
                 }
-            }
-
-            case PACKET_SWITCHED -> {
-                if (mc.getNetworkHandler() == null) {
-                    abortRocketSequence();
-                    return;
-                }
-                mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
-                mc.player.swingHand(Hand.MAIN_HAND);
-                lastRocketMs = now;
-                currentCycleDelayMs = computeNextDelayMs();
-                stepTimestamp = now;
-                rocketStep = RocketStep.USED_WAIT_RESTORE;
             }
 
             case USED_WAIT_RESTORE -> {
@@ -505,7 +480,7 @@ public class ElytraTarget extends Function {
 
     private void abortRocketSequence() {
         if (mc != null && mc.getNetworkHandler() != null && activeClientSlot >= 0 && activeClientSlot <= 8) {
-                        mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(activeClientSlot));
+            mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(activeClientSlot));
         }
         activeClientSlot = -1;
         rocketSlot = -1;
@@ -522,4 +497,4 @@ public class ElytraTarget extends Function {
         }
         return -1;
     }
-}
+                                             }

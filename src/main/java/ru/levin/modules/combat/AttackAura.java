@@ -177,13 +177,10 @@ public class AttackAura extends Function {
                 e.setMovementStrafe(0f);
                 e.setSprint(false);
             } else if (sprintreset.is("None") && slowDown && e.getMovementForward() > 0) {
-                // hedef yakın ve kaçmıyorsa yavaşla — crit mesafesine gir
                 e.setMovementForward(0.3f);
                 e.setSprint(false);
             }
 
-            // CritTap: zirveye yaklaşırken (crit'ten 2-3 tick önce) ileri input'u bırak,
-            // client sprint'i kendisi düşürür ve STOP_SPRINTING'i normal yolla gönderir.
             if (sprintreset.is("CritTap") && setting.get("Только критами") && target != null
                     && !mc.player.isOnGround() && !mc.player.isTouchingWater() && !mc.player.isClimbing()
                     && mc.player.getVelocity().y < 0.1
@@ -221,7 +218,6 @@ public class AttackAura extends Function {
                 return;
             }
 
-            // Yavaşlama kararı: hedef 5 blok içinde, kaçmıyor ve Hız II var
             if (sprintreset.is("None") && setting.get("Только критами")) {
                 double currentDist = AuraUtil.getDistance(target);
                 boolean notFleeing = currentDist <= lastTargetDist + 0.05;
@@ -265,8 +261,7 @@ public class AttackAura extends Function {
         cpsLimit = System.currentTimeMillis();
         super.onDisable();
     }
-
-    private boolean isValidTarget(LivingEntity entity) {
+        private boolean isValidTarget(LivingEntity entity) {
         if (entity == null || entity.isDead() || !entity.isAlive() || entity == mc.player) return false;
 
         double dist = AuraUtil.getDistance(entity);
@@ -312,8 +307,9 @@ public class AttackAura extends Function {
         }
         return list.get(0);
     }
-            private void handleAttackAndRotation(LivingEntity t) {
-                        float currYaw = Manager.ROTATION.getYaw();
+
+    private void handleAttackAndRotation(LivingEntity t) {
+        float currYaw = Manager.ROTATION.getYaw();
         float currPitch = Manager.ROTATION.getPitch();
 
         boolean canAttackNow = shouldAttack(t);
@@ -525,7 +521,6 @@ public class AttackAura extends Function {
         }
 
         if (mode.is("LegitSnap")) {
-            // Cooldown dolunca nişan al. Vuruş ancak önceki tick'te gönderilen rotasyon zaten hedefin üstündeyse atılır.
             boolean ready = canAttackNow && canAttack() && noPotion;
             if (ready) {
                 boolean onTarget = RayTraceUtil.getMouseOver(t, currYaw, currPitch, distance.get().floatValue()) == t;
@@ -558,8 +553,7 @@ public class AttackAura extends Function {
         }
         setRotation(t, true);
     }
-
-    private float pitchStep(float diff, float limit) {
+        private float pitchStep(float diff, float limit) {
         return MathHelper.clamp(diff, -limit, limit);
     }
 
@@ -574,7 +568,6 @@ public class AttackAura extends Function {
         Manager.ROTATION.setSmooth(yaw, pitch, 1.0f, 180f, 90f, true);
     }
 
-    // Client Look: kamerayı aura'nın baktığı yere çevirir, bir sonraki tick başında gerçek bakışa geri verir (fare hareketi korunur).
     private void applyClientLook() {
         if (!clientLook.get() || mc.player == null) return;
         savedYaw = mc.player.getYaw();
@@ -652,7 +645,8 @@ public class AttackAura extends Function {
 
         Manager.ROTATION.set(ny, np);
     }
-            private void funtime(LivingEntity entity) {
+
+    private void funtime(LivingEntity entity) {
         Vec3d eye = mc.player.getEyePos();
         Vec3d base = entity.getPos();
 
@@ -737,7 +731,7 @@ public class AttackAura extends Function {
     private boolean handleElytraRotation(LivingEntity t) {
         ElytraTarget ely = Manager.FUNCTION_MANAGER.elytraTarget;
         if (ely.state && mc.player.isGliding()) {
-            if (ely.mode.is("Advanced")) ely.overtakingElytra(t, false);
+            if (ely.mode.is("Legit") || ely.mode.is("TuxKopter")) ely.overtakingElytra(t, false);
             else ely.targetDefault(t, false);
             return true;
         }
@@ -759,7 +753,7 @@ public class AttackAura extends Function {
         }
 
         if (sprintreset.is("None") && setting.get("Только критами")) {
-            blockInput = true;  // vurma anında input kes
+            blockInput = true;
         }
 
         if (sprintreset.is("Legit")) {
@@ -788,7 +782,7 @@ public class AttackAura extends Function {
         mc.player.swingHand(MAIN_HAND);
 
         ElytraTarget elytraTarget = Manager.FUNCTION_MANAGER.elytraTarget;
-        if (elytraTarget.mode.is("Advanced")) {
+        if (elytraTarget.mode.is("Legit") || elytraTarget.mode.is("TuxKopter")) {
             elytraTarget.trueFireWork = true;
             if (elytraTarget.prefer.get()) elytraTarget.nextPhase(target);
         }
@@ -807,7 +801,7 @@ public class AttackAura extends Function {
         return canAttack();
     }
 
-        private boolean canAttack() {
+    private boolean canAttack() {
         if (mc.player.isUsingItem() && !mc.player.getActiveItem().isOf(Items.SHIELD)) return false;
         if (mc.player.isBlocking() && !setting.get("Отжим щита")) return false;
 

@@ -88,16 +88,14 @@ public class ElytraTarget extends Function {
 
         syncWeaponCooldownProtection();
 
-        if (!mc.player.isGliding()) {
-            resetRotationState();
+        // Sessiz fişek yalnızca süzülme sırasında bağımsız çalışır
+        if (mc.player.isGliding()) {
+            tickSilentFirework();
+        } else {
             abortRocketSequence();
-            return;
         }
 
-        // AttackAura kapalıyken bile süzülme sırasında bağımsız çalışır
-        tickSilentFirework();
-
-        // Rotasyon ve aim yalnızca AttackAura aktif ve geçerli hedef varken çalışır
+        // Hedef yerdeyken veya havadayken AttackAura aktifse rotasyon çalışır
         LivingEntity rotationTarget = resolveActiveAuraTarget();
         if (rotationTarget == null) {
             resetRotationState();
@@ -131,14 +129,14 @@ public class ElytraTarget extends Function {
             return false;
         }
 
-        double clampedReach = Math.min(Math.max(reach, 3.0), 3.05);
-        Box realBox = target.getBoundingBox();
+        double effectiveReach = Math.max(reach, 3.0) + (mc.player.isGliding() ? 0.35 : 0.15);
+        Box realBox = target.getBoundingBox().expand(0.08);
 
         if (!predict.get()) {
-            return distanceToBox(mc.player.getEyePos(), realBox) <= clampedReach;
+            return distanceToBox(mc.player.getEyePos(), realBox) <= effectiveReach;
         }
 
-        return canHitDuringPredict(target, clampedReach);
+        return canHitDuringPredict(target, effectiveReach);
     }
 
     // --- Hedef Çözümleme ---
@@ -190,7 +188,7 @@ public class ElytraTarget extends Function {
 
         Vec3d playerVel = mc.player.getVelocity();
         double dist = mc.player.getEyePos().distanceTo(target.getBoundingBox().getCenter());
-        double nearScale = MathHelper.clamp((dist - 2.2) / 5.5, 0.25, 1.0);
+        double nearScale = MathHelper.clamp((dist - 2.0) / 5.5, 0.30, 1.0);
 
         float ticks = predictTicks.get().floatValue();
         float longFactor = predictLong.get().floatValue();
@@ -247,15 +245,16 @@ public class ElytraTarget extends Function {
         float microJitterYaw = ThreadLocalRandom.current().nextFloat() * 0.9f - 0.45f;
         float microJitterPitch = ThreadLocalRandom.current().nextFloat() * 0.5f - 0.25f;
 
-        float yawFactor = MathHelper.clamp(0.45f + (Math.abs(diffYaw) / 110.0f) * 0.28f, 0.42f, 0.73f);
-        float pitchFactor = MathHelper.clamp(0.38f + (Math.abs(diffPitch) / 45.0f) * 0.24f, 0.35f, 0.58f);
+        float yawFactor = MathHelper.clamp(0.48f + (Math.abs(diffYaw) / 110.0f) * 0.30f, 0.45f, 0.78f);
+        float pitchFactor = MathHelper.clamp(0.40f + (Math.abs(diffPitch) / 45.0f) * 0.25f, 0.38f, 0.62f);
 
+        // İstenen üst sınırlar: yaw en fazla 110, pitch en fazla 35
         float targetYawStep = MathHelper.clamp(diffYaw * yawFactor + microJitterYaw, -110f, 110f);
         float targetPitchStep = MathHelper.clamp(diffPitch * pitchFactor + microJitterPitch, -35f, 35f);
 
-        float accelCap = 16.5f;
+        float accelCap = 18.0f;
         float nextYawStep = MathHelper.clamp(targetYawStep, lastYawStep - accelCap, lastYawStep + accelCap);
-        float nextPitchStep = MathHelper.clamp(targetPitchStep, lastPitchStep - (accelCap * 0.65f), lastPitchStep + (accelCap * 0.65f));
+        float nextPitchStep = MathHelper.clamp(targetPitchStep, lastPitchStep - (accelCap * 0.7f), lastPitchStep + (accelCap * 0.7f));
 
         if (Math.abs(nextYawStep) > Math.abs(diffYaw)) nextYawStep = diffYaw;
         if (Math.abs(nextPitchStep) > Math.abs(diffPitch)) nextPitchStep = diffPitch;
@@ -295,7 +294,7 @@ public class ElytraTarget extends Function {
 
     private boolean canHitDuringPredict(LivingEntity target, double maxReach) {
         Vec3d eyePos = mc.player.getEyePos();
-        Box realBox = target.getBoundingBox().expand(0.05);
+        Box realBox = target.getBoundingBox().expand(0.10);
 
         double currentDist = distanceToBox(eyePos, realBox);
         Vec3d playerNextVel = mc.player.getVelocity();
@@ -311,32 +310,7 @@ public class ElytraTarget extends Function {
         );
         double nextDist = distanceToBox(eyePos.add(playerNextVel), nextBox);
 
-        if (Math.min(currentDist, nextDist) > maxReach) {
-            return false;
-        }
-
-        return isRotationReasonableForRealBox(eyePos, realBox);
-    }
-
-    private boolean isRotationReasonableForRealBox(Vec3d eyePos, Box realBox) {
-        if (Manager.ROTATION == null) return true;
-
-        Vec3d center = realBox.getCenter();
-        double dx = center.x - eyePos.x;
-        double dy = center.y - eyePos.y;
-        double dz = center.z - eyePos.z;
-        double hDist = Math.max(1.0E-4, Math.sqrt(dx * dx + dz * dz));
-
-        float neededYaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0f;
-        float neededPitch = MathHelper.clamp((float) -Math.toDegrees(Math.atan2(dy, hDist)), -89.9f, 89.9f);
-
-        float currYaw = Manager.ROTATION.getYaw();
-        float currPitch = Manager.ROTATION.getPitch();
-
-        float yawDiff = Math.abs(MathHelper.wrapDegrees(neededYaw - currYaw));
-        float pitchDiff = Math.abs(neededPitch - currPitch);
-
-        return yawDiff <= 40.0f && pitchDiff <= 28.0f;
+        return Math.min(currentDist, nextDist) <= maxReach;
     }
 
     private double distanceToBox(Vec3d point, Box box) {
@@ -447,4 +421,5 @@ public class ElytraTarget extends Function {
         }
         return -1;
     }
-}
+            }
+        

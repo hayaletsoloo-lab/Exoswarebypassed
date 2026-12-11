@@ -15,62 +15,51 @@ import ru.levin.modules.FunctionAnnotation;
 import ru.levin.modules.Type;
 import ru.levin.modules.combat.rotation.AimDrift;
 import ru.levin.modules.setting.BooleanSetting;
-import ru.levin.modules.setting.ModeSetting;
 import ru.levin.modules.setting.SliderSetting;
 
 import java.util.concurrent.ThreadLocalRandom;
 
 @SuppressWarnings("All")
-@FunctionAnnotation(name = "ElytraTarget", desc = "Polar-tuned ElytraTarget module", type = Type.Move)
+@FunctionAnnotation(name = "ElytraTarget", desc = "ElytraTarget rotation, predict and silent firework", type = Type.Move)
 public class ElytraTarget extends Function {
 
-    public final ModeSetting mode = new ModeSetting("Mode", "Legit", "Legit", "TuxKopter", "Normal");
+    // Sadece Predict ve Firework ayarları
+    private final BooleanSetting predict       = new BooleanSetting("Predict", true);
+    private final SliderSetting predictTicks   = new SliderSetting("Predict Ticks", 3.0f, 0.5f, 8.0f, 0.25f, predict::get);
+    private final SliderSetting predictLong    = new SliderSetting("Predict Long", 1.25f, 0.2f, 3.0f, 0.05f, predict::get);
 
-    // --- Rotasyon & Hitbox Ayarları ---
-    private final BooleanSetting useAimDrift  = new BooleanSetting("Use AimDrift", true);
-    private final SliderSetting hitboxPad     = new SliderSetting("Hitbox Pad", 0.05f, 0.01f, 0.20f, 0.01f);
-    private final SliderSetting maxYawStep    = new SliderSetting("Max Yaw Step", 36f, 8f, 75f, 1f);
-    private final SliderSetting maxPitchStep  = new SliderSetting("Max Pitch Step", 18f, 3f, 35f, 1f);
-    private final SliderSetting accelLimit    = new SliderSetting("Accel Limit", 7.5f, 2f, 20f, 0.5f);
-
-    // --- Predict Ayarları ---
-    private final BooleanSetting predict      = new BooleanSetting("Predict", true);
-    private final SliderSetting predictTicks  = new SliderSetting("Predict Ticks", 3.0f, 0.5f, 8.0f, 0.25f, predict::get);
-    private final SliderSetting predictLong   = new SliderSetting("Predict Long", 1.25f, 0.2f, 3.0f, 0.05f, predict::get);
-
-    // --- Sessiz Fişek Ayarları (1 = 100ms, 20 = 2000ms) ---
     private final BooleanSetting autoFirework  = new BooleanSetting("Auto Firework", true);
-    private final SliderSetting catchUpDist    = new SliderSetting("Catch-Up Dist", 6.0f, 3.5f, 15.0f, 0.5f);
-    private final SliderSetting fireworkDelay  = new SliderSetting("Firework Delay", 10f, 1f, 20f, 1f);
-    private final SliderSetting fireworkJitter = new SliderSetting("Firework Jitter (ms)", 140f, 0f, 400f, 10f);
-    private final SliderSetting returnDelayMs  = new SliderSetting("Return Delay (ms)", 90f, 55f, 180f, 5f);
+    private final SliderSetting catchUpDist    = new SliderSetting("Catch-Up Dist", 6.0f, 3.5f, 15.0f, 0.5f, autoFirework::get);
+    private final SliderSetting fireworkDelay  = new SliderSetting("Firework Delay", 10f, 1f, 20f, 1f, autoFirework::get);
+    private final SliderSetting fireworkJitter = new SliderSetting("Firework Jitter (ms)", 140f, 0f, 400f, 10f, autoFirework::get);
+    private final SliderSetting returnDelayMs  = new SliderSetting("Return Delay (ms)", 95f, 60f, 180f, 5f, autoFirework::get);
 
+    // Sabit / ayarsız AimDrift ve tam hitbox sınırları
     private final AimDrift aimDrift = new AimDrift();
+    private static final double FIXED_HITBOX_PAD = 0.02;
 
     private float lastYawStep = 0f;
     private float lastPitchStep = 0f;
 
     private enum RocketStep {
         IDLE,
-        SWITCHED_TO_ROCKET,
-        USED_WAIT_RETURN
+        PACKET_SWITCHED,
+        USED_WAIT_RESTORE
     }
 
     private RocketStep rocketStep = RocketStep.IDLE;
-    private int prevSlot = -1;
+    private int activeClientSlot = -1;
     private int rocketSlot = -1;
     private long stepTimestamp = 0L;
     private long lastRocketMs = 0L;
     private long currentCycleDelayMs = 1000L;
 
+    // Silah cooldown (lastAttackedTicks) senkronunu bozmamak için takip alanları
+    private int frozenLastAttackedTicks = 0;
+    private boolean preserveCooldownActive = false;
+
     public ElytraTarget() {
         addSettings(
-                mode,
-                useAimDrift,
-                hitboxPad,
-                maxYawStep,
-                maxPitchStep,
-                accelLimit,
                 predict,
                 predictTicks,
                 predictLong,
@@ -103,32 +92,35 @@ public class ElytraTarget extends Function {
         if (mc.player == null || mc.world == null) return;
         if (!(event instanceof EventUpdate)) return;
 
-        LivingEntity target = resolveTarget();
+        // Fişek geçişi sırasında silah bekleme süresini koru
+        syncWeaponCooldownProtection();
 
-        if (!mc.player.isGliding()) {
+        // AttackAura açık değilse veya elitrada süzülmüyorsak çalışma
+        LivingEntity target = resolveAuraTargetIfActive();
+        if (!mc.player.isGliding() || target == null) {
             resetRotationState();
             abortRocketSequence();
             return;
         }
 
-        // Fişek durum makinesi (hedef geçici kaybolsa bile slot geri dönüşünü tamamlamak için çalışır)
-        tickCooldownSafeFirework(target);
+        // Silent fişek sadece AttackAura aktif ve hedef varken çalışır
+        tickSilentFirework(target);
 
-        if (target == null) {
-            lastYawStep *= 0.5f;
-            lastPitchStep *= 0.5f;
-            aimDrift.setTarget(null);
-            return;
-        }
-
-        Vec3d aimPoint = resolveAimPoint(target, true);
-        stepPolarRotation(aimPoint);
+        // Ayarsız AimDrift + tam hitbox + predict ile rotasyon
+        Vec3d aimPoint = resolveFullHitboxAimDriftPoint(target);
+        stepRotation(aimPoint);
     }
 
-    // --- Dış Modüller (AttackAura vb.) İçin Yardımcı Metotlar ---
+    // --- Dış Modüller İçin Metotlar ---
 
     public boolean isRocketBusy() {
         return rocketStep != RocketStep.IDLE;
+    }
+
+    public boolean isPostFireworkWindow(long windowMs) {
+        if (lastRocketMs <= 0L) return false;
+        long elapsed = System.currentTimeMillis() - lastRocketMs;
+        return elapsed >= 0L && elapsed <= Math.max(0L, windowMs);
     }
 
     public void notifyAttackPerformed() {
@@ -137,7 +129,6 @@ public class ElytraTarget extends Function {
         this.lastRocketMs = Math.max(this.lastRocketMs, System.currentTimeMillis() - shiftBack);
     }
 
-    // Ayarlarda görünmeyen dahili Polar predict hit kontrolü
     public boolean allowPredictHit(LivingEntity target, double reach) {
         if (mc.player == null || target == null || !target.isAlive() || target.isDead()) {
             return false;
@@ -153,39 +144,39 @@ public class ElytraTarget extends Function {
         return canHitDuringPredict(target, clampedReach);
     }
 
-    // --- Hedef ve Aim Hesaplama ---
+    // --- AttackAura Zorunlu Hedef Kontrolü ---
 
-    private LivingEntity resolveTarget() {
+    private LivingEntity resolveAuraTargetIfActive() {
         if (Manager.FUNCTION_MANAGER == null || Manager.FUNCTION_MANAGER.attackAura == null) {
             return null;
         }
-        LivingEntity target = Manager.FUNCTION_MANAGER.attackAura.target;
-        if (target == null || !target.isAlive() || target.isDead()) {
+        var aura = Manager.FUNCTION_MANAGER.attackAura;
+        if (!aura.isState()) {
+            return null;
+        }
+        LivingEntity target = aura.target;
+        if (target == null || !target.isAlive() || target.isDead() || target == mc.player) {
             return null;
         }
         return target;
     }
 
-    private Vec3d resolveAimPoint(LivingEntity target, boolean attacking) {
-        Box box = target.getBoundingBox();
-        Vec3d center = box.getCenter();
-        double pad = hitboxPad.get().doubleValue();
+    // --- Ayarsız AimDrift + Full Hitbox + Predict ---
 
-        Vec3d rawPoint = center;
-        if (useAimDrift.get()) {
-            aimDrift.setTarget(target);
-            Vec3d drifted = aimDrift.getDriftPosition(target, attacking);
-            if (drifted != null) {
-                rawPoint = drifted;
-            }
-        }
+    private Vec3d resolveFullHitboxAimDriftPoint(LivingEntity target) {
+        Box fullBox = target.getBoundingBox();
+        Vec3d center = fullBox.getCenter();
 
-        Vec3d clampedDrift = clampToHitbox(rawPoint, box, center, pad);
-        Vec3d predicted = computePolarPredictedPoint(target, clampedDrift);
-        return clampToHitbox(predicted, box, center, pad);
+        aimDrift.setTarget(target);
+        Vec3d drifted = aimDrift.getDriftPosition(target, true);
+        Vec3d basePoint = (drifted != null) ? drifted : center;
+
+        Vec3d clampedDrift = clampToFullHitbox(basePoint, fullBox, center, FIXED_HITBOX_PAD);
+        Vec3d predictedPoint = applyPredictOffset(target, clampedDrift);
+        return clampToFullHitbox(predictedPoint, fullBox, center, FIXED_HITBOX_PAD);
     }
 
-    private Vec3d computePolarPredictedPoint(LivingEntity target, Vec3d basePoint) {
+    private Vec3d applyPredictOffset(LivingEntity target, Vec3d basePoint) {
         if (!predict.get() || mc.player == null || target == null) {
             return basePoint;
         }
@@ -202,19 +193,16 @@ public class ElytraTarget extends Function {
 
         Vec3d playerVel = mc.player.getVelocity();
         double dist = mc.player.getEyePos().distanceTo(target.getBoundingBox().getCenter());
-        double nearScale = MathHelper.clamp((dist - 2.2) / 5.5, 0.20, 1.0);
+        double nearScale = MathHelper.clamp((dist - 2.2) / 5.5, 0.25, 1.0);
 
         float ticks = predictTicks.get().floatValue();
         float longFactor = predictLong.get().floatValue();
 
-        double shortWeight = 0.65;
-        double longWeight = 0.35 * longFactor;
-
-        Vec3d shortLead = instVel.multiply(ticks * shortWeight);
+        Vec3d shortLead = instVel.multiply(ticks * 0.65);
         Vec3d longLead = new Vec3d(
-                instVel.x * longWeight,
-                instVel.y * longWeight * 0.65,
-                instVel.z * longWeight
+                instVel.x * (0.35 * longFactor),
+                instVel.y * (0.35 * longFactor) * 0.65,
+                instVel.z * (0.35 * longFactor)
         ).multiply(ticks * 0.5);
 
         Vec3d relComp = new Vec3d(
@@ -223,11 +211,10 @@ public class ElytraTarget extends Function {
                 (instVel.z - playerVel.z * 0.15) * 0.15
         );
 
-        Vec3d offset = shortLead.add(longLead).add(relComp).multiply(nearScale);
-        return basePoint.add(offset);
+        return basePoint.add(shortLead.add(longLead).add(relComp).multiply(nearScale));
     }
 
-    private Vec3d clampToHitbox(Vec3d point, Box box, Vec3d fallbackCenter, double pad) {
+    private Vec3d clampToFullHitbox(Vec3d point, Box box, Vec3d fallbackCenter, double pad) {
         double minX = box.minX + pad;
         double maxX = box.maxX - pad;
         double minY = box.minY + pad;
@@ -242,7 +229,7 @@ public class ElytraTarget extends Function {
         return new Vec3d(x, y, z);
     }
 
-    private void stepPolarRotation(Vec3d aimPos) {
+    private void stepRotation(Vec3d aimPos) {
         if (mc.player == null || Manager.ROTATION == null) return;
 
         Vec3d eye = mc.player.getEyePos();
@@ -260,15 +247,15 @@ public class ElytraTarget extends Function {
         float diffYaw = MathHelper.wrapDegrees(desiredYaw - currYaw);
         float diffPitch = desiredPitch - currPitch;
 
-        float yawFactor = MathHelper.clamp(0.28f + (Math.abs(diffYaw) / 120.0f) * 0.22f, 0.25f, 0.52f);
-        float pitchFactor = MathHelper.clamp(0.22f + (Math.abs(diffPitch) / 60.0f) * 0.18f, 0.20f, 0.42f);
+        float yawFactor = MathHelper.clamp(0.32f + (Math.abs(diffYaw) / 110.0f) * 0.24f, 0.28f, 0.56f);
+        float pitchFactor = MathHelper.clamp(0.26f + (Math.abs(diffPitch) / 55.0f) * 0.22f, 0.24f, 0.48f);
 
-        float targetYawStep = MathHelper.clamp(diffYaw * yawFactor, -maxYawStep.get().floatValue(), maxYawStep.get().floatValue());
-        float targetPitchStep = MathHelper.clamp(diffPitch * pitchFactor, -maxPitchStep.get().floatValue(), maxPitchStep.get().floatValue());
+        float targetYawStep = MathHelper.clamp(diffYaw * yawFactor, -44f, 44f);
+        float targetPitchStep = MathHelper.clamp(diffPitch * pitchFactor, -24f, 24f);
 
-        float maxAccel = accelLimit.get().floatValue();
-        float nextYawStep = MathHelper.clamp(targetYawStep, lastYawStep - maxAccel, lastYawStep + maxAccel);
-        float nextPitchStep = MathHelper.clamp(targetPitchStep, lastPitchStep - (maxAccel * 0.65f), lastPitchStep + (maxAccel * 0.65f));
+        float accelCap = 9.5f;
+        float nextYawStep = MathHelper.clamp(targetYawStep, lastYawStep - accelCap, lastYawStep + accelCap);
+        float nextPitchStep = MathHelper.clamp(targetPitchStep, lastPitchStep - (accelCap * 0.7f), lastPitchStep + (accelCap * 0.7f));
 
         if (Math.abs(nextYawStep) > Math.abs(diffYaw)) nextYawStep = diffYaw;
         if (Math.abs(nextPitchStep) > Math.abs(diffPitch)) nextPitchStep = diffPitch;
@@ -349,7 +336,7 @@ public class ElytraTarget extends Function {
         float yawDiff = Math.abs(MathHelper.wrapDegrees(neededYaw - currYaw));
         float pitchDiff = Math.abs(neededPitch - currPitch);
 
-        return yawDiff <= 38.0f && pitchDiff <= 26.0f;
+        return yawDiff <= 40.0f && pitchDiff <= 28.0f;
     }
 
     private double distanceToBox(Vec3d point, Box box) {
@@ -359,7 +346,26 @@ public class ElytraTarget extends Function {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
-    // --- Kılıç Cooldown Korumalı Silent Fişek ---
+    // --- Silent Fişek + Silah Cooldown Koruması ---
+
+    private void syncWeaponCooldownProtection() {
+        if (mc.player == null) {
+            preserveCooldownActive = false;
+            return;
+        }
+
+        if (rocketStep != RocketStep.IDLE) {
+            if (!preserveCooldownActive) {
+                frozenLastAttackedTicks = mc.player.lastAttackedTicks;
+                preserveCooldownActive = true;
+            }
+            if (mc.player.lastAttackedTicks < frozenLastAttackedTicks) {
+                mc.player.lastAttackedTicks = frozenLastAttackedTicks;
+            }
+        } else {
+            preserveCooldownActive = false;
+        }
+    }
 
     private long computeNextDelayMs() {
         long baseDelayMs = fireworkDelay.get().longValue() * 100L;
@@ -374,21 +380,7 @@ public class ElytraTarget extends Function {
         return Math.max(minFloor, baseDelayMs + delta);
     }
 
-    private boolean isWeaponCooldownSafeForRocket(LivingEntity target) {
-        if (mc.player == null) return false;
-        float cd = mc.player.getAttackCooldownProgress(0.5f);
-
-        if (target != null) {
-            double dist = mc.player.getEyePos().distanceTo(target.getBoundingBox().getCenter());
-            if (dist <= 3.6 && cd >= 0.82f) {
-                return false;
-            }
-        }
-
-        return cd < 0.82f;
-    }
-
-    private void tickCooldownSafeFirework(LivingEntity target) {
+    private void tickSilentFirework(LivingEntity target) {
         if (!autoFirework.get() || mc.player == null || mc.world == null || mc.interactionManager == null) {
             abortRocketSequence();
             return;
@@ -403,9 +395,7 @@ public class ElytraTarget extends Function {
 
         switch (rocketStep) {
             case IDLE -> {
-                if (target == null) return;
                 if (now - lastRocketMs < currentCycleDelayMs) return;
-                if (!isWeaponCooldownSafeForRocket(target)) return;
 
                 double dist = mc.player.getEyePos().distanceTo(target.getBoundingBox().getCenter());
                 double mySpeed = mc.player.getVelocity().length();
@@ -419,67 +409,73 @@ public class ElytraTarget extends Function {
                         || (dist > 4.2 && targetSpeed > mySpeed + 0.08);
                 if (!shouldCatchUp) return;
 
+                if (mc.player.getOffHandStack().isOf(Items.FIREWORK_ROCKET)) {
+                    frozenLastAttackedTicks = mc.player.lastAttackedTicks;
+                    preserveCooldownActive = true;
+                    mc.interactionManager.interactItem(mc.player, Hand.OFF_HAND);
+                    mc.player.swingHand(Hand.OFF_HAND);
+                    lastRocketMs = now;
+                    currentCycleDelayMs = computeNextDelayMs();
+                    preserveCooldownActive = false;
+                    return;
+                }
+
                 int foundSlot = findFireworkSlotInHotbar();
                 if (foundSlot == -1) return;
 
-                prevSlot = mc.player.getInventory().selectedSlot;
+                activeClientSlot = mc.player.getInventory().selectedSlot;
                 rocketSlot = foundSlot;
+                frozenLastAttackedTicks = mc.player.lastAttackedTicks;
+                preserveCooldownActive = true;
 
-                if (prevSlot != rocketSlot) {
-                    setSelectedSlotSynced(rocketSlot);
+                if (mc.getNetworkHandler() != null && foundSlot != activeClientSlot) {
+                    mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(foundSlot));
                     stepTimestamp = now;
-                    rocketStep = RocketStep.SWITCHED_TO_ROCKET;
+                    rocketStep = RocketStep.PACKET_SWITCHED;
                 } else {
-                    fireRocketOnce(now);
-                    rocketStep = RocketStep.IDLE;
+                    mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+                    mc.player.swingHand(Hand.MAIN_HAND);
+                    lastRocketMs = now;
+                    currentCycleDelayMs = computeNextDelayMs();
+                    preserveCooldownActive = false;
                 }
             }
 
-            case SWITCHED_TO_ROCKET -> {
-                if (mc.player.getInventory().selectedSlot != rocketSlot) {
+            case PACKET_SWITCHED -> {
+                if (mc.getNetworkHandler() == null) {
                     abortRocketSequence();
                     return;
                 }
-                fireRocketOnce(now);
+                mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+                mc.player.swingHand(Hand.MAIN_HAND);
+                lastRocketMs = now;
+                currentCycleDelayMs = computeNextDelayMs();
                 stepTimestamp = now;
-                rocketStep = RocketStep.USED_WAIT_RETURN;
+                rocketStep = RocketStep.USED_WAIT_RESTORE;
             }
 
-            case USED_WAIT_RETURN -> {
-                long returnJitter = ThreadLocalRandom.current().nextLong(0L, 25L);
+            case USED_WAIT_RESTORE -> {
+                long returnJitter = ThreadLocalRandom.current().nextLong(5L, 30L);
                 if (now - stepTimestamp >= returnDelayMs.get().longValue() + returnJitter) {
-                    if (prevSlot >= 0 && prevSlot <= 8 && mc.player.getInventory().selectedSlot != prevSlot) {
-                        setSelectedSlotSynced(prevSlot);
+                    if (mc.getNetworkHandler() != null && activeClientSlot >= 0 && activeClientSlot <= 8) {
+                        mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(activeClientSlot));
                     }
-                    prevSlot = -1;
+                    activeClientSlot = -1;
                     rocketSlot = -1;
+                    preserveCooldownActive = false;
                     rocketStep = RocketStep.IDLE;
                 }
             }
         }
     }
 
-    private void fireRocketOnce(long now) {
-        if (mc.player == null || mc.interactionManager == null) return;
-        mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
-        mc.player.swingHand(Hand.MAIN_HAND);
-        lastRocketMs = now;
-        currentCycleDelayMs = computeNextDelayMs();
-    }
-
-    private void setSelectedSlotSynced(int slot) {
-        if (mc.player == null || mc.getNetworkHandler() == null) return;
-        if (slot < 0 || slot > 8) return;
-        mc.player.getInventory().selectedSlot = slot;
-        mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slot));
-    }
-
     private void abortRocketSequence() {
-        if (prevSlot >= 0 && prevSlot <= 8 && mc.player != null && mc.player.getInventory().selectedSlot != prevSlot) {
-            setSelectedSlotSynced(prevSlot);
+        if (mc != null && mc.getNetworkHandler() != null && activeClientSlot >= 0 && activeClientSlot <= 8) {
+            mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(activeClientSlot));
         }
-        prevSlot = -1;
+        activeClientSlot = -1;
         rocketSlot = -1;
+        preserveCooldownActive = false;
         rocketStep = RocketStep.IDLE;
     }
 

@@ -313,7 +313,7 @@ public class AttackAura extends Function {
         return list.get(0);
     }
             private void handleAttackAndRotation(LivingEntity t) {
-        float currYaw = Manager.ROTATION.getYaw();
+                        float currYaw = Manager.ROTATION.getYaw();
         float currPitch = Manager.ROTATION.getPitch();
 
         boolean canAttackNow = shouldAttack(t);
@@ -807,7 +807,7 @@ public class AttackAura extends Function {
         return canAttack();
     }
 
-    private boolean canAttack() {
+        private boolean canAttack() {
         if (mc.player.isUsingItem() && !mc.player.getActiveItem().isOf(Items.SHIELD)) return false;
         if (mc.player.isBlocking() && !setting.get("Отжим щита")) return false;
 
@@ -852,7 +852,7 @@ public class AttackAura extends Function {
         int axeSlot = InventoryUtil.getAxe().slot();
         int pref = axeSlotPref.get().intValue();
         if (pref > 0 && mc.player.getInventory().getStack(pref - 1).getItem() instanceof net.minecraft.item.AxeItem) {
-            axeSlot = pref - 1; // seçtiğin slotta balta varsa onu kullan, yoksa otomatiğe düşer
+            axeSlot = pref - 1;
         }
         if (axeSlot == -1) return false;
 

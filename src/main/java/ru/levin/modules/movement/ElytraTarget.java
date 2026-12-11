@@ -23,17 +23,17 @@ import java.util.concurrent.ThreadLocalRandom;
 @FunctionAnnotation(name = "ElytraTarget", desc = "Elytra rotation, predict and silent firework", type = Type.Move)
 public class ElytraTarget extends Function {
 
-    // Predict settings
+    // Predict ayarları
     private final BooleanSetting predict       = new BooleanSetting("Predict", true);
     private final SliderSetting predictTicks   = new SliderSetting("Predict Ticks", 3.0f, 0.5f, 8.0f, 0.25f, predict::get);
     private final SliderSetting predictLong    = new SliderSetting("Predict Long", 1.25f, 0.2f, 3.0f, 0.05f, predict::get);
 
-    // Firework settings (Delay + Jitter only)
+    // Firework ayarları (yalnızca Delay ve Jitter)
     private final BooleanSetting autoFirework  = new BooleanSetting("Auto Firework", true);
     private final SliderSetting fireworkDelay  = new SliderSetting("Firework Delay", 6f, 1f, 20f, 1f, autoFirework::get);
     private final SliderSetting fireworkJitter = new SliderSetting("Firework Jitter (ms)", 130f, 0f, 400f, 10f, autoFirework::get);
 
-    // Fixed / non-configurable AimDrift and full-hitbox bounds
+    // Sabit AimDrift, tam hitbox sınırları ve sessiz dönüş gecikmesi
     private final AimDrift aimDrift = new AimDrift();
     private static final double FIXED_HITBOX_PAD = 0.02;
     private static final long FIXED_RETURN_DELAY_MS = 95L;
@@ -94,10 +94,10 @@ public class ElytraTarget extends Function {
             return;
         }
 
-        // Runs independently while gliding without requiring AttackAura
+        // AttackAura kapalıyken bile süzülme sırasında bağımsız çalışır
         tickSilentFirework();
 
-        // Rotation only runs when AttackAura is active with a valid target
+        // Rotasyon ve aim yalnızca AttackAura aktif ve geçerli hedef varken çalışır
         LivingEntity rotationTarget = resolveActiveAuraTarget();
         if (rotationTarget == null) {
             resetRotationState();
@@ -108,7 +108,7 @@ public class ElytraTarget extends Function {
         stepRotation(aimPoint);
     }
 
-    // --- External Module Hooks ---
+    // --- Dış Modüller İçin Metotlar ---
 
     public boolean isRocketBusy() {
         return rocketStep != RocketStep.IDLE;
@@ -141,7 +141,7 @@ public class ElytraTarget extends Function {
         return canHitDuringPredict(target, clampedReach);
     }
 
-    // --- Rotation Target Resolution ---
+    // --- Hedef Çözümleme ---
 
     private LivingEntity resolveActiveAuraTarget() {
         if (Manager.FUNCTION_MANAGER == null || Manager.FUNCTION_MANAGER.attackAura == null) {
@@ -158,7 +158,7 @@ public class ElytraTarget extends Function {
         return t;
     }
 
-    // --- Fixed AimDrift + Full Hitbox + Predict ---
+    // --- Sabit AimDrift + Tam Hitbox + Predict ---
 
     private Vec3d resolveFullHitboxAimDriftPoint(LivingEntity target) {
         Box fullBox = target.getBoundingBox();
@@ -244,15 +244,18 @@ public class ElytraTarget extends Function {
         float diffYaw = MathHelper.wrapDegrees(desiredYaw - currYaw);
         float diffPitch = desiredPitch - currPitch;
 
-        float yawFactor = MathHelper.clamp(0.32f + (Math.abs(diffYaw) / 110.0f) * 0.24f, 0.28f, 0.56f);
-        float pitchFactor = MathHelper.clamp(0.26f + (Math.abs(diffPitch) / 55.0f) * 0.22f, 0.24f, 0.48f);
+        float microJitterYaw = ThreadLocalRandom.current().nextFloat() * 0.9f - 0.45f;
+        float microJitterPitch = ThreadLocalRandom.current().nextFloat() * 0.5f - 0.25f;
 
-        float targetYawStep = MathHelper.clamp(diffYaw * yawFactor, -44f, 44f);
-        float targetPitchStep = MathHelper.clamp(diffPitch * pitchFactor, -24f, 24f);
+        float yawFactor = MathHelper.clamp(0.45f + (Math.abs(diffYaw) / 110.0f) * 0.28f, 0.42f, 0.73f);
+        float pitchFactor = MathHelper.clamp(0.38f + (Math.abs(diffPitch) / 45.0f) * 0.24f, 0.35f, 0.58f);
 
-        float accelCap = 9.5f;
+        float targetYawStep = MathHelper.clamp(diffYaw * yawFactor + microJitterYaw, -110f, 110f);
+        float targetPitchStep = MathHelper.clamp(diffPitch * pitchFactor + microJitterPitch, -35f, 35f);
+
+        float accelCap = 16.5f;
         float nextYawStep = MathHelper.clamp(targetYawStep, lastYawStep - accelCap, lastYawStep + accelCap);
-        float nextPitchStep = MathHelper.clamp(targetPitchStep, lastPitchStep - (accelCap * 0.7f), lastPitchStep + (accelCap * 0.7f));
+        float nextPitchStep = MathHelper.clamp(targetPitchStep, lastPitchStep - (accelCap * 0.65f), lastPitchStep + (accelCap * 0.65f));
 
         if (Math.abs(nextYawStep) > Math.abs(diffYaw)) nextYawStep = diffYaw;
         if (Math.abs(nextPitchStep) > Math.abs(diffPitch)) nextPitchStep = diffPitch;
@@ -288,7 +291,7 @@ public class ElytraTarget extends Function {
         return (float) (f * f * f * 1.2);
     }
 
-    // --- Internal Predict Hit Validation ---
+    // --- Dahili Predict Hit Doğrulaması ---
 
     private boolean canHitDuringPredict(LivingEntity target, double maxReach) {
         Vec3d eyePos = mc.player.getEyePos();
@@ -343,7 +346,7 @@ public class ElytraTarget extends Function {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
-    // --- Standalone Silent Firework (Delay + Jitter) ---
+    // --- Bağımsız Silent Fişek (Delay + Jitter) ---
 
     private void syncWeaponCooldownProtection() {
         if (mc.player == null) {

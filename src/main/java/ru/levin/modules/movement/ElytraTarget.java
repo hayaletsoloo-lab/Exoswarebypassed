@@ -1,34 +1,29 @@
 package ru.levin.modules.movement;
 
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.FireworkRocketItem;
-import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.util.Hand;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import ru.levin.events.Event;
 import ru.levin.events.impl.EventUpdate;
+import ru.levin.manager.Manager;
 import ru.levin.modules.Function;
 import ru.levin.modules.FunctionAnnotation;
 import ru.levin.modules.Type;
+import ru.levin.modules.combat.rotation.AimDrift;
 import ru.levin.modules.setting.BooleanSetting;
 import ru.levin.modules.setting.ModeSetting;
 import ru.levin.modules.setting.SliderSetting;
+import ru.levin.util.player.InventoryUtil;
 import ru.levin.util.player.TimerUtil;
 
-import java.util.Comparator;
 import java.util.concurrent.ThreadLocalRandom;
 
 @SuppressWarnings("All")
-@FunctionAnnotation(
-    name = "ElytraTarget",
-    keywords = {"ElytraTarget", "TuxKopter", "Legit", "Nuke", "Elytra"},
-    type = Type.Move,
-    desc = "TuxKopter ve Legit modlarina sahip Elytra hedef ve vurus modulu"
-)
+@FunctionAnnotation(name = "ElytraTarget", desc = "Tux-style front intercept and drag elytra target with Legit low-HP slingshot and zero-ghost guard", type = Type.Move)
 public class ElytraTarget extends Function {
 
     private enum NukePhase {
@@ -37,284 +32,480 @@ public class ElytraTarget extends Function {
         RETURN_STRIKE
     }
 
-    public final ModeSetting mode = new ModeSetting("Mod", "Legit", "Legit", "TuxKopter", "SoulIntercept");
+    public final ModeSetting mode = new ModeSetting("Mode", "Legit", "Legit", "TuxKopter", "SoulIntercept", "Normal");
 
-    // --- Hedef ve Menzil Ayarlari ---
-    private final SliderSetting scanRange      = new SliderSetting("Hedef Menzili", 48f, 10f, 96f, 1f);
-    private final SliderSetting attackRange    = new SliderSetting("Vurus Menzili", 3.05f, 2.5f, 4.5f, 0.05f);
-    private final SliderSetting noRocketDist   = new SliderSetting("Fisek Kesme Mesafesi", 5.0f, 3.0f, 10.0f, 0.5f, () -> mode.is("Legit"));
+    // --- Aim / Front Intercept & Drag ---
+    private final SliderSetting predictTicks  = new SliderSetting("Lead Ticks", 3.75f, 0.5f, 8.0f, 0.25f);
+    private final SliderSetting cutAheadLead  = new SliderSetting("Front Cut Lead", 0.85f, 0.0f, 2.2f, 0.05f);
+    private final BooleanSetting frontDrag    = new BooleanSetting("Front Momentum Drag", true, () -> mode.is("TuxKopter"));
+    private final SliderSetting dragStrength  = new SliderSetting("Drag Intensity", 0.22f, 0.0f, 0.65f, 0.02f, () -> mode.is("TuxKopter") && frontDrag.get());
+    private final BooleanSetting intercept    = new BooleanSetting("Dynamic Intercept", true);
+    private final SliderSetting overshoot     = new SliderSetting("Overshoot", 0.50f, 0.0f, 2.0f, 0.05f);
+    private final SliderSetting sideOffset    = new SliderSetting("Side Cut Offset", 0.45f, 0.0f, 1.6f, 0.05f);
+    public final BooleanSetting prefer        = new BooleanSetting("Swap Side On Hit", true);
 
-    // --- Fisek Ayarlari ---
-    private final BooleanSetting autoFirework  = new BooleanSetting("Oto Fisek", true);
-    private final BooleanSetting silentSlot    = new BooleanSetting("Sessiz Fisek Slotu", true, autoFirework::get);
-    private final SliderSetting fireworkDelay  = new SliderSetting("Fisek Bekleme (ms)", 950f, 450f, 2200f, 25f, autoFirework::get);
-    private final SliderSetting fireworkJitter = new SliderSetting("Fisek Sapma (ms)", 140f, 0f, 400f, 10f, autoFirework::get);
+    // --- Legit (5 Blok Kesme + 1-8 HP 7-8 Blok Uzaklasip Donus) ---
+    private final SliderSetting noRocketDist  = new SliderSetting("No Rocket Dist", 5.0f, 3.0f, 10.0f, 0.5f, () -> mode.is("Legit"));
+    private final BooleanSetting lowHpNuke    = new BooleanSetting("1-8 HP Retaliate Nuke", true, () -> mode.is("Legit"));
+    private final SliderSetting minNukeHp     = new SliderSetting("Min Nuke HP", 1.0f, 0.5f, 6.0f, 0.5f, () -> mode.is("Legit") && lowHpNuke.get());
+    private final SliderSetting maxNukeHp     = new SliderSetting("Max Nuke HP", 8.0f, 2.0f, 14.0f, 0.5f, () -> mode.is("Legit") && lowHpNuke.get());
+    private final SliderSetting retreatDist   = new SliderSetting("Retreat Dist", 7.5f, 6.0f, 10.0f, 0.5f, () -> mode.is("Legit") && lowHpNuke.get());
+    private final SliderSetting liftPitch     = new SliderSetting("Retreat Pitch", -24f, -60f, 0f, 1f, () -> mode.is("Legit") && lowHpNuke.get());
 
-    // --- Legit 1-8 HP Sasirtip Geri Donus Ayarlari ---
-    private final BooleanSetting lowHpNuke     = new BooleanSetting("1-8 HP Sasirtip Donus", true, () -> mode.is("Legit"));
-    private final SliderSetting minNukeHp      = new SliderSetting("Min Can (HP)", 1.0f, 0.5f, 6.0f, 0.5f, () -> mode.is("Legit") && lowHpNuke.get());
-    private final SliderSetting maxNukeHp      = new SliderSetting("Max Can (HP)", 8.0f, 2.0f, 14.0f, 0.5f, () -> mode.is("Legit") && lowHpNuke.get());
-    private final SliderSetting retreatDist    = new SliderSetting("Uzaklasma Mesafesi", 7.5f, 6.0f, 10.0f, 0.5f, () -> mode.is("Legit") && lowHpNuke.get());
-    private final SliderSetting pitchLift      = new SliderSetting("Tirmanma Acisi", -24f, -60f, 0f, 1f, () -> mode.is("Legit") && lowHpNuke.get());
+    // --- Rotation (Polar safe) ---
+    private final BooleanSetting bodyDrift    = new BooleanSetting("Body Drift", true);
+    private final SliderSetting minYawSpeed   = new SliderSetting("Min Yaw Speed", 17f, 5f, 40f, 1f);
+    private final SliderSetting maxYawSpeed   = new SliderSetting("Max Yaw Speed", 38f, 15f, 80f, 1f);
+    private final SliderSetting maxPitchSpeed = new SliderSetting("Max Pitch Speed", 12f, 2f, 35f, 1f);
 
-    // --- Donus ve Hedef ---
-    private final SliderSetting yawSpeed       = new SliderSetting("Yaw Hizi", 34f, 8f, 90f, 1f);
-    private final SliderSetting pitchSpeed     = new SliderSetting("Pitch Hizi", 15f, 4f, 45f, 1f);
-    private final BooleanSetting onlyPlayers   = new BooleanSetting("Sadece Oyuncular", true);
+    // --- Zero Ghost Guard ---
+    private final BooleanSetting ghostGuard   = new BooleanSetting("Zero Ghost Guard", true);
+    private final SliderSetting hitReach      = new SliderSetting("Hit Reach", 3.0f, 2.0f, 4.5f, 0.05f, () -> ghostGuard.get());
+    private final SliderSetting hitMargin     = new SliderSetting("Hit Margin", 0.14f, 0.0f, 1.0f, 0.02f, () -> ghostGuard.get());
+
+    // --- Firework ---
+    private final BooleanSetting firework       = new BooleanSetting("Auto Firework", true);
+    private final BooleanSetting silentFirework = new BooleanSetting("Silent Firework", true, () -> firework.get());
+    private final BooleanSetting smartBoost     = new BooleanSetting("Smart Boost", true, () -> firework.get());
+    private final SliderSetting fireworkDelay   = new SliderSetting("Firework Delay (ms)", 920f, 430f, 2500f, 50f, () -> firework.get());
+    private final SliderSetting fireworkJitter  = new SliderSetting("Firework Jitter (ms)", 125f, 0f, 400f, 10f, () -> firework.get());
+
+    public boolean trueFireWork = false;
 
     private final TimerUtil fireworkTimer = new TimerUtil();
-    private final TimerUtil attackTimer   = new TimerUtil();
-    private final TimerUtil phaseTimer    = new TimerUtil();
-
-    private LivingEntity currentTarget = null;
+    private final TimerUtil nukePhaseTimer = new TimerUtil();
+    private long jitterMs = 0L;
+    private long trueSince = 0L;
+    private long lastFireworkMs = 0L;
+    private long lastFireworkTickMs = 0L;
+    private long passThroughUntilMs = 0L;
+    private int pendingReturnSlot = -1;
+    private long restoreSlotAtMs = 0L;
+    private LivingEntity trackedTarget = null;
     private NukePhase nukePhase = NukePhase.NONE;
-    private long nextFireworkDelayMs = 950L;
-    private long lastFireworkTimeMs = 0L;
     private int sideSign = 1;
+    private float prevYawStep = 0f;
+    private float prevPitchStep = 0f;
+    private final AimDrift aimDrift = new AimDrift();
 
     public ElytraTarget() {
         addSettings(
-                mode,
-                scanRange,
-                attackRange,
-                noRocketDist,
-                autoFirework,
-                silentSlot,
-                fireworkDelay,
-                fireworkJitter,
-                lowHpNuke,
-                minNukeHp,
-                maxNukeHp,
-                retreatDist,
-                pitchLift,
-                yawSpeed,
-                pitchSpeed,
-                onlyPlayers
+                mode, predictTicks, cutAheadLead, frontDrag, dragStrength, intercept, overshoot, sideOffset, prefer,
+                noRocketDist, lowHpNuke, minNukeHp, maxNukeHp, retreatDist, liftPitch,
+                bodyDrift, minYawSpeed, maxYawSpeed, maxPitchSpeed,
+                ghostGuard, hitReach, hitMargin,
+                firework, silentFirework, smartBoost, fireworkDelay, fireworkJitter
         );
     }
 
     @Override
     public void onEnable() {
-        resetState();
+        trackedTarget = null;
+        nukePhase = NukePhase.NONE;
+        trueFireWork = false;
+        trueSince = 0L;
+        lastFireworkMs = 0L;
+        lastFireworkTickMs = 0L;
+        passThroughUntilMs = 0L;
+        pendingReturnSlot = -1;
+        restoreSlotAtMs = 0L;
+        prevYawStep = 0f;
+        prevPitchStep = 0f;
+        jitterMs = rollJitter();
+        fireworkTimer.reset();
+        nukePhaseTimer.reset();
         super.onEnable();
     }
 
     @Override
     public void onDisable() {
-        resetState();
-        super.onDisable();
-    }
-
-    private void resetState() {
-        currentTarget = null;
+        flushPendingSlotReturn();
+        aimDrift.setTarget(null);
+        trackedTarget = null;
         nukePhase = NukePhase.NONE;
-        fireworkTimer.reset();
-        attackTimer.reset();
-        phaseTimer.reset();
-        rollNextFireworkDelay();
-    }
-
-    private void rollNextFireworkDelay() {
-        long base = fireworkDelay.get().longValue();
-        long jitter = fireworkJitter.get().longValue();
-        if (jitter <= 0L) {
-            nextFireworkDelayMs = Math.max(250L, base);
-            return;
-        }
-        long delta = ThreadLocalRandom.current().nextLong(-jitter, jitter + 1L);
-        nextFireworkDelayMs = Math.max(250L, base + delta);
-    }
-
-    public boolean isPostFireworkWindow(long windowMs) {
-        return lastFireworkTimeMs > 0L && (System.currentTimeMillis() - lastFireworkTimeMs) <= windowMs;
+        trueFireWork = false;
+        passThroughUntilMs = 0L;
+        prevYawStep = 0f;
+        prevPitchStep = 0f;
+        super.onDisable();
     }
 
     @Override
     public void onEvent(Event event) {
-        if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
+        if (mc.player == null || mc.world == null) return;
         if (!(event instanceof EventUpdate)) return;
 
-        if (!mc.player.isGliding() || mc.player.isDead()) {
+        trackedTarget = Manager.FUNCTION_MANAGER.attackAura != null
+                ? Manager.FUNCTION_MANAGER.attackAura.target
+                : null;
+
+        if (!mc.player.isGliding()) {
             nukePhase = NukePhase.NONE;
+            flushPendingSlotReturn();
             return;
         }
 
-        currentTarget = findTarget();
-        if (currentTarget == null || !currentTarget.isAlive()) {
-            nukePhase = NukePhase.NONE;
-            return;
+        long now = System.currentTimeMillis();
+        if (pendingReturnSlot != -1 && now >= restoreSlotAtMs) {
+            int returnSlot = pendingReturnSlot;
+            pendingReturnSlot = -1;
+            restoreSlotAtMs = 0L;
+            if (mc.player.getInventory().selectedSlot != returnSlot) {
+                sendSlotPacket(returnSlot);
+            }
         }
-
-        double dist = mc.player.distanceTo(currentTarget);
 
         if (mode.is("Legit")) {
-            runLegitMode(currentTarget, dist);
+            updateLegitNukeState(trackedTarget);
         } else {
             nukePhase = NukePhase.NONE;
-            runStandardMode(currentTarget, dist, mode.is("SoulIntercept"));
+        }
+
+        if (mode.is("TuxKopter") && frontDrag.get() && trackedTarget != null) {
+            applyFrontDrag(trackedTarget);
+        }
+        if (firework.get() && mc.currentScreen == null) {
+            handleFirework(trackedTarget);
         }
     }
 
-    private void runLegitMode(LivingEntity target, double dist) {
-        float targetHp = target.getHealth();
-        updateNukeState(target, dist, targetHp);
-
-        if (nukePhase == NukePhase.RETREAT_BOOST) {
-            handleRetreatBoost(target);
-            return;
-        }
-
-        aimAtPosition(target.getEyePos(), nukePhase == NukePhase.RETURN_STRIKE);
-
-        if (dist > noRocketDist.get().doubleValue()) {
-            tryUseFirework(false);
-        }
-
-        if (dist <= attackRange.get().doubleValue()) {
-            tryAttackTarget(target);
-        }
-    }
-
-    private void runStandardMode(LivingEntity target, double dist, boolean softLead) {
-        Vec3d vel = target.getVelocity();
-        double lead = softLead ? 2.5 : 3.5;
-        Vec3d aimPos = target.getEyePos().add(vel.x * lead, vel.y * (lead * 0.35), vel.z * lead);
-
-        aimAtPosition(aimPos, false);
-        tryUseFirework(false);
-
-        if (dist <= attackRange.get().doubleValue()) {
-            tryAttackTarget(target);
-        }
-    }
-
-    private void updateNukeState(LivingEntity target, double dist, float targetHp) {
-        if (!lowHpNuke.get()) {
+    private void updateLegitNukeState(LivingEntity target) {
+        if (target == null || !target.isAlive() || target.isDead() || !lowHpNuke.get()) {
             nukePhase = NukePhase.NONE;
             return;
         }
 
+        float hp = target.getHealth();
         float minHp = Math.min(minNukeHp.get().floatValue(), maxNukeHp.get().floatValue());
         float maxHp = Math.max(minNukeHp.get().floatValue(), maxNukeHp.get().floatValue());
-        boolean inNukeHpRange = targetHp >= minHp && targetHp <= maxHp;
+        boolean inHpRange = hp >= minHp && hp <= maxHp;
+        double dist = mc.player.distanceTo(target);
 
         if (nukePhase == NukePhase.NONE) {
-            if (inNukeHpRange && dist <= Math.max(noRocketDist.get().doubleValue() + 1.5, 6.5)) {
+            if (inHpRange && dist <= Math.max(noRocketDist.get().doubleValue() + 1.5, 6.5)) {
                 nukePhase = NukePhase.RETREAT_BOOST;
-                phaseTimer.reset();
+                nukePhaseTimer.reset();
+                trueFireWork = true;
+                trueSince = System.currentTimeMillis();
             }
         } else if (nukePhase == NukePhase.RETREAT_BOOST) {
             double targetRetreat = MathHelper.clamp(retreatDist.get().doubleValue(), 6.0, 10.0);
-            if (!inNukeHpRange) {
+            if (!inHpRange) {
                 nukePhase = NukePhase.NONE;
-            } else if (dist >= targetRetreat || phaseTimer.hasTimeElapsed(750L)) {
+            } else if (dist >= targetRetreat || nukePhaseTimer.hasTimeElapsed(750L)) {
                 nukePhase = NukePhase.RETURN_STRIKE;
-                phaseTimer.reset();
+                nukePhaseTimer.reset();
             }
         } else if (nukePhase == NukePhase.RETURN_STRIKE) {
-            if (!inNukeHpRange || dist <= attackRange.get().doubleValue() + 1.0 || phaseTimer.hasTimeElapsed(1500L)) {
+            if (!inHpRange || dist <= hitReach.get().doubleValue() + 1.0 || nukePhaseTimer.hasTimeElapsed(1500L)) {
                 nukePhase = NukePhase.NONE;
             }
         }
     }
 
-    private void handleRetreatBoost(LivingEntity target) {
-        Vec3d delta = target.getPos().subtract(mc.player.getPos());
-        float awayYaw = (float) Math.toDegrees(Math.atan2(-delta.x, delta.z)) + 180f;
-        float liftPitch = pitchLift.get().floatValue();
+    // ------------------------------------------------------------------ front drag (tuxkopter style)
 
-        aimAngles(awayYaw, liftPitch, true);
-        tryUseFirework(true);
+    private void applyFrontDrag(LivingEntity target) {
+        double ahead = isAhead(target);
+        double dist = boxDistance(mc.player.getEyePos(), target.getBoundingBox());
+        if (ahead > 0.20 && dist <= 4.2 && !isPostFireworkWindow(150L)) {
+            Vec3d vel = mc.player.getVelocity();
+            double factor = MathHelper.clamp(1.0 - dragStrength.get().doubleValue(), 0.45, 0.99);
+            mc.player.setVelocity(vel.x * factor, vel.y, vel.z * factor);
+        }
     }
 
-    private void tryUseFirework(boolean forceBoost) {
-        if (!autoFirework.get()) return;
-        long requiredDelay = forceBoost ? 180L : nextFireworkDelayMs;
-        if (!fireworkTimer.hasTimeElapsed(requiredDelay)) return;
+    // ------------------------------------------------------------------ firework
 
-        int hotbarSlot = findFireworkHotbarSlot();
-        if (hotbarSlot == -1) return;
+    public void markFireworkUsed() {
+        long now = System.currentTimeMillis();
+        this.lastFireworkMs = now;
+        this.lastFireworkTickMs = now;
+    }
 
-        int prevSlot = mc.player.getInventory().selectedSlot;
-        boolean switched = false;
+    public boolean isPostFireworkWindow(long windowMs) {
+        return lastFireworkMs > 0L && (System.currentTimeMillis() - lastFireworkMs) <= windowMs;
+    }
 
-        if (prevSlot != hotbarSlot) {
-            mc.player.getInventory().selectedSlot = hotbarSlot;
-            if (silentSlot.get()) {
-                mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(hotbarSlot));
-            }
-            switched = true;
+    private void handleFirework(LivingEntity target) {
+        long now = System.currentTimeMillis();
+        boolean isRetreatBoost = mode.is("Legit") && nukePhase == NukePhase.RETREAT_BOOST && target != null;
+        long minTickGap = isRetreatBoost ? 180L : 420L;
+        if (now - lastFireworkTickMs < minTickGap) return;
+
+        if (trueFireWork) {
+            if (trueSince == 0L) trueSince = now;
+            if (now - trueSince > 400L) { trueFireWork = false; trueSince = 0L; }
         }
 
-        mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
-        mc.player.swingHand(Hand.MAIN_HAND);
+        if (!fireworkTimer.hasTimeElapsed(minTickGap)) return;
 
-        if (switched && silentSlot.get()) {
-            mc.player.getInventory().selectedSlot = prevSlot;
-            mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(prevSlot));
+        double dist = target != null ? mc.player.getEyePos().distanceTo(target.getBoundingBox().getCenter()) : 99.0;
+
+        // Legit modda belirlenen mesafe (varsayilan 5.0 blok) icinde fisek basma
+        if (mode.is("Legit") && target != null && !isRetreatBoost && dist <= noRocketDist.get().doubleValue()) {
+            return;
         }
 
-        lastFireworkTimeMs = System.currentTimeMillis();
-        fireworkTimer.reset();
-        rollNextFireworkDelay();
-    }
+        double cooldown = mc.player.getAttackCooldownProgress(0.5f);
+        boolean cooldownSafe = isRetreatBoost || target == null || cooldown < 0.35 || dist > hitReach.get().doubleValue() + 1.6;
+        if (!cooldownSafe) return;
 
-    private void tryAttackTarget(LivingEntity target) {
-        if (mc.player.getAttackCooldownProgress(0.5f) < 0.90f) return;
-        if (!attackTimer.hasTimeElapsed(85L)) return;
+        boolean losing = false;
+        if (smartBoost.get() && target != null && dist > 6.0) {
+            double mySpeed = mc.player.getVelocity().length();
+            double targetSpeed = motion(target).length();
+            losing = mySpeed < targetSpeed + 0.04;
+        }
 
-        mc.interactionManager.attackEntity(mc.player, target);
-        mc.player.swingHand(Hand.MAIN_HAND);
-        attackTimer.reset();
-        sideSign = -sideSign;
-    }
+        boolean timerReady = fireworkTimer.hasTimeElapsed(Math.max(450L, fireworkDelay.get().longValue() + jitterMs));
 
-    private void aimAtPosition(Vec3d targetPos, boolean fastReturn) {
-        Vec3d eyePos = mc.player.getEyePos();
-        double dx = targetPos.x - eyePos.x;
-        double dy = targetPos.y - eyePos.y;
-        double dz = targetPos.z - eyePos.z;
-        double horizDist = Math.sqrt(dx * dx + dz * dz);
-
-        float desiredYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-        float desiredPitch = (float) Math.toDegrees(-Math.atan2(dy, horizDist));
-        aimAngles(desiredYaw, desiredPitch, fastReturn);
-    }
-
-    private void aimAngles(float desiredYaw, float desiredPitch, boolean fastBoost) {
-        float currentYaw = mc.player.getYaw();
-        float currentPitch = mc.player.getPitch();
-
-        float yawDiff = MathHelper.wrapDegrees(desiredYaw - currentYaw);
-        float pitchDiff = MathHelper.wrapDegrees(desiredPitch - currentPitch);
-
-        float mult = fastBoost ? 1.45f : 1.0f;
-        float maxY = yawSpeed.get().floatValue() * mult;
-        float maxP = pitchSpeed.get().floatValue() * mult;
-
-        float stepYaw = MathHelper.clamp(yawDiff, -maxY, maxY);
-        float stepPitch = MathHelper.clamp(pitchDiff, -maxP, maxP);
-
-        mc.player.setYaw(currentYaw + stepYaw);
-        mc.player.setPitch(MathHelper.clamp(currentPitch + stepPitch, -89.9f, 89.9f));
+        if (isRetreatBoost || (trueFireWork && cooldown < 0.25) || losing || timerReady) {
+            useFirework();
+            markFireworkUsed();
+            fireworkTimer.reset();
+            jitterMs = rollJitter();
+            trueFireWork = false;
+            trueSince = 0L;
+        }
     }
 
     private int findFireworkHotbarSlot() {
+        if (mc.player == null) return -1;
         for (int i = 0; i < 9; i++) {
-            ItemStack stack = mc.player.getInventory().getStack(i);
-            if (!stack.isEmpty() && (stack.isOf(Items.FIREWORK_ROCKET) || stack.getItem() instanceof FireworkRocketItem)) {
+            if (mc.player.getInventory().getStack(i).isOf(Items.FIREWORK_ROCKET)) {
                 return i;
             }
         }
         return -1;
     }
 
-    private LivingEntity findTarget() {
-        double maxRange = scanRange.get().doubleValue();
-        return mc.world.getEntitiesByClass(LivingEntity.class, mc.player.getBoundingBox().expand(maxRange), entity -> {
-            if (entity == null || entity == mc.player || !entity.isAlive() || entity.isSpectator()) return false;
-            if (onlyPlayers.get() && !(entity instanceof PlayerEntity)) return false;
-            return mc.player.distanceTo(entity) <= maxRange;
-        }).stream().min(Comparator.comparingDouble(entity -> mc.player.distanceTo(entity))).orElse(null);
+    private void sendSlotPacket(int slot) {
+        if (mc.player == null || mc.getNetworkHandler() == null) return;
+        if (slot < 0 || slot > 8) return;
+        mc.player.getInventory().selectedSlot = slot;
+        mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slot));
     }
-}
+
+    private void flushPendingSlotReturn() {
+        if (pendingReturnSlot == -1) return;
+        int returnSlot = pendingReturnSlot;
+        pendingReturnSlot = -1;
+        restoreSlotAtMs = 0L;
+        if (mc.player != null && mc.player.getInventory().selectedSlot != returnSlot) {
+            sendSlotPacket(returnSlot);
+        }
+    }
+
+    private void useFirework() {
+        if (mc.player == null || mc.interactionManager == null) return;
+
+        int slot = findFireworkHotbarSlot();
+        int original = mc.player.getInventory().selectedSlot;
+
+        if (!silentFirework.get() || slot == -1) {
+            InventoryUtil.inventorySwapClick2(Items.FIREWORK_ROCKET, true, false);
+            return;
+        }
+
+        if (slot != original) {
+            sendSlotPacket(slot);
+            pendingReturnSlot = original;
+            restoreSlotAtMs = System.currentTimeMillis() + ThreadLocalRandom.current().nextLong(45L, 76L);
+        }
+
+        mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+        mc.player.swingHand(Hand.MAIN_HAND);
+    }
+
+    private long rollJitter() {
+        int j = fireworkJitter.get().intValue();
+        if (j <= 0) return 0L;
+        return ThreadLocalRandom.current().nextInt(-j, j + 1);
+    }
+
+    // ------------------------------------------------------------------ zero ghost hit guard
+
+    public void nextPhase(LivingEntity target) {
+        if (!prefer.get()) return;
+        sideSign = -sideSign;
+    }
+
+    public boolean isHitSafe(LivingEntity target) {
+        if (mode.is("Legit") && nukePhase == NukePhase.RETREAT_BOOST) return false;
+        if (!ghostGuard.get()) return true;
+        if (mc.player == null || target == null) return false;
+
+        double limit = Math.min(3.05, hitReach.get().doubleValue()) - hitMargin.get().doubleValue();
+
+        Vec3d eye = mc.player.getEyePos();
+        Vec3d eyeNext = eye.add(mc.player.getVelocity());
+        Box box = target.getBoundingBox();
+        Box boxNext = box.offset(motion(target));
+
+        double nowDist = boxDistance(eye, box);
+        double nextDist = boxDistance(eyeNext, boxNext);
+
+        return nowDist <= limit || nextDist <= limit;
+    }
+
+    public boolean canHitInFlight(LivingEntity target, double attackRange) {
+        if (mc.player == null || target == null || !target.isAlive() || target.isDead()) return false;
+        if (mode.is("Legit") && nukePhase == NukePhase.RETREAT_BOOST) return false;
+
+        double clampedRange = Math.min(attackRange, 3.05);
+        double dist = boxDistance(mc.player.getEyePos(), target.getBoundingBox());
+        if (dist > clampedRange) return false;
+
+        if (!ghostGuard.get()) return true;
+        if (isPostFireworkWindow(110L)) return false;
+
+        boolean postRocket = isPostFireworkWindow(450L);
+        double margin = postRocket ? Math.max(0.05, hitMargin.get().doubleValue() * 0.5) : hitMargin.get().doubleValue();
+        double limit = Math.max(0.0, Math.min(clampedRange, hitReach.get().doubleValue()) - margin);
+
+        Vec3d eye = mc.player.getEyePos();
+        Vec3d myVel = mc.player.getVelocity();
+        Vec3d tVel = motion(target);
+
+        Vec3d eyeMid = eye.add(myVel.multiply(0.5));
+        Vec3d eyeNext = eye.add(myVel);
+
+        Box box = target.getBoundingBox();
+        Box boxMid = box.offset(tVel.multiply(0.5));
+        Box boxNext = box.offset(tVel);
+
+        double dNow = boxDistance(eye, box);
+        double dMid = boxDistance(eyeMid, boxMid);
+        double dNext = boxDistance(eyeNext, boxNext);
+
+        double minPhaseDist = Math.min(dNow, Math.min(dMid, dNext));
+        return minPhaseDist <= limit;
+    }
+
+    public boolean isPassThroughHitStable(LivingEntity target, double maxRange) {
+        if (mc.player == null || target == null || !target.isAlive() || target.isDead()) {
+            return false;
+        }
+        if (mode.is("Legit") && nukePhase == NukePhase.RETREAT_BOOST) {
+            return false;
+        }
+        if (isPostFireworkWindow(110L)) {
+            return false;
+        }
+
+        long now = System.currentTimeMillis();
+        double effectiveMax = Math.min(maxRange, 3.05);
+
+        Vec3d eye = mc.player.getEyePos();
+        Vec3d myVel = mc.player.getVelocity();
+        Vec3d tVel = motion(target);
+
+        Vec3d predictedPos = interceptPoint(target);
+        Vec3d deltaShift = predictedPos.subtract(target.getPos());
+        Box currBox = target.getBoundingBox();
+        Box predBox = currBox.offset(deltaShift);
+
+        double currDist = boxDistance(eye, currBox);
+        double predDist = boxDistance(eye.add(myVel), predBox.offset(tVel));
+
+        if (currDist > effectiveMax && predDist > effectiveMax) {
+            return false;
+        }
+
+        double ahead = isAhead(target);
+        Vec3d toTargetNow = currBox.getCenter().subtract(eye);
+        Vec3d relVel = myVel.subtract(tVel);
+        double closingSpeed = toTargetNow.lengthSquared() > 1.0E-6
+                ? relVel.dotProduct(toTargetNow.normalize())
+                : 0.0;
+
+        if (currDist <= Math.min(3.05, hitReach.get().doubleValue()) && (ahead >= -0.30 || closingSpeed >= -0.50)) {
+            passThroughUntilMs = Math.max(passThroughUntilMs, now + 190L);
+        }
+
+        return now <= passThroughUntilMs || currDist <= effectiveMax;
+    }
+
+    private double isAhead(LivingEntity target) {
+        Vec3d dir = flatDirection(target);
+        Vec3d toPlayer = mc.player.getPos().subtract(target.getPos());
+        Vec3d flat = new Vec3d(toPlayer.x, 0, toPlayer.z);
+        if (flat.lengthSquared() < 1.0E-5) return 0.0;
+        return dir.dotProduct(flat.normalize());
+    }
+
+    private double boxDistance(Vec3d p, Box b) {
+        double dx = Math.max(Math.max(b.minX - p.x, 0.0), p.x - b.maxX);
+        double dy = Math.max(Math.max(b.minY - p.y, 0.0), p.y - b.maxY);
+        double dz = Math.max(Math.max(b.minZ - p.z, 0.0), p.z - b.maxZ);
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    // ------------------------------------------------------------------ front intercept & aiming
+
+    public void overtakingElytra(LivingEntity target, boolean attack) {
+        if (mc.player == null || target == null) return;
+
+        if (mode.is("Legit") && nukePhase == NukePhase.RETREAT_BOOST) {
+            Vec3d delta = target.getPos().subtract(mc.player.getPos());
+            float awayYaw = (float) Math.toDegrees(Math.atan2(delta.z, delta.x)) - 90.0F + 180.0F;
+            float awayPitch = MathHelper.clamp(liftPitch.get().floatValue(), -89.9f, 89.9f);
+            applyRawAngles(awayYaw, awayPitch, true);
+            return;
+        }
+
+        Vec3d tv = motion(target);
+        Vec3d predicted = interceptPoint(target);
+        Vec3d dir = flatDirection(target);
+
+        double frontMult = mode.is("TuxKopter") ? 1.25 : 1.0;
+        Vec3d cutAhead = dir.multiply((cutAheadLead.get().doubleValue() + overshoot.get().doubleValue() * 0.65) * frontMult);
+        Vec3d side = new Vec3d(-dir.z, 0, dir.x).multiply(sideOffset.get().doubleValue() * sideSign);
+
+                Vec3d aim = predicted.add(cutAhead).add(side).add(tv.multiply(overshoot.get().doubleValue() * 0.4));
+        applyRotation(aim.add(bodyOffset(target, attack)));
+    }
+
+    public void targetDefault(LivingEntity target, boolean attack) {
+        if (mc.player == null || target == null) return;
+        if (mode.is("Legit")) {
+            overtakingElytra(target, attack);
+            return;
+        }
+        Vec3d dir = flatDirection(target);
+        Vec3d leadPos = interceptPoint(target).add(dir.multiply(cutAheadLead.get().doubleValue() * 0.65));
+        applyRotation(leadPos.add(bodyOffset(target, attack)));
+    }
+
+    private Vec3d bodyOffset(LivingEntity target, boolean attacking) {
+        if (!bodyDrift.get()) return new Vec3d(0, target.getHeight() * 0.55, 0);
+        aimDrift.setTarget(target);
+        return aimDrift.getDriftPosition(target, attacking).subtract(target.getPos());
+    }
+
+    private Vec3d interceptPoint(LivingEntity target) {
+        Vec3d tv = motion(target);
+        double t = predictTicks.get().doubleValue();
+        if (intercept.get()) {
+            double dist = mc.player.getEyePos().distanceTo(target.getBoundingBox().getCenter());
+            double mySpeed = Math.max(mc.player.getVelocity().length(), 0.45);
+            double leadBoost = 1.0 + (cutAheadLead.get().doubleValue() * 0.40);
+            t = MathHelper.clamp((dist / mySpeed) * leadBoost, 0.6, t);
+        }
+        return target.getPos().add(tv.multiply(t));
+    }
+
+    private Vec3d motion(LivingEntity e) {
+        Vec3d m = new Vec3d(e.getX() - e.prevX, e.getY() - e.prevY, e.getZ() - e.prevZ);
+        return m.lengthSquared() < 1.0E-4 ? Vec3d.ZERO : m;
+    }
+
+    private Vec3d flatDirection(LivingEntity e) {
+        Vec3d m = motion(e);
+        Vec3d flat = new Vec3d(m.x, 0, m.z);
+        if (flat.lengthSquared() > 1.0E-4) return flat.normalize();
+        double yaw = Math.toRadians(e.getYaw());
+        return new Vec3d(-Math.sin(yaw), 0, Math.cos(yaw));
+    }
+    

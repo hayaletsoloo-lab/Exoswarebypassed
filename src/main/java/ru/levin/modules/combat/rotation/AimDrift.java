@@ -1,35 +1,28 @@
 package ru.levin.modules.combat.rotation;
 
-import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
-import ru.levin.manager.Manager;
 
-import java.util.Random;
+import java.util.concurrent.ThreadLocalRandom;
 
 public class AimDrift {
     private static final int MIN_SEGMENT = 10;
     private static final int MAX_SEGMENT = 24;
-    private static final float VERTICAL_CENTRE = 0.68f;
-    private static final float VERTICAL_REACH = 0.15f;
-    private static final float SWING_TIGHTEN = 0.4f;
-
-    private final MinecraftClient mc = MinecraftClient.getInstance();
-    private final Random random = new Random();
+    private static final float VERTICAL_CENTRE = 0.64f;
+    private static final float VERTICAL_REACH = 0.14f;
+    private static final float SWING_TIGHTEN = 0.45f;
+    private static final float MAX_HORIZ_NORM = 0.42f;
 
     private LivingEntity target;
-    private final float[] px = new float[4];
-    private final float[] py = new float[4];
-    private final float[] pz = new float[4];
+    private float targetX = 0.0f;
+    private float targetY = VERTICAL_CENTRE;
+    private float targetZ = 0.0f;
 
-    public float x = 0.5f;
-    public float y = VERTICAL_CENTRE;
-    public float z = 0.5f;
+    private float currX = 0.0f;
+    private float currY = VERTICAL_CENTRE;
+    private float currZ = 0.0f;
 
-    private float currentYaw = 0.0f;
-    private float currentPitch = 0.0f;
-    private boolean initialized = false;
     private int tick = 0;
     private int segmentLength = MIN_SEGMENT;
 
@@ -46,23 +39,26 @@ public class AimDrift {
 
     private void reset() {
         this.tick = 0;
-        this.x = 0.5f;
-        this.y = VERTICAL_CENTRE;
-        this.z = 0.5f;
-        this.initialized = false;
-        this.segmentLength = nextSegmentLength();
+        this.currX = 0.0f;
+        this.currY = VERTICAL_CENTRE;
+        this.currZ = 0.0f;
+        this.segmentLength = ThreadLocalRandom.current().nextInt(MIN_SEGMENT, MAX_SEGMENT + 1);
         updateTargets(false);
     }
 
-    private int nextSegmentLength() {
-        return MIN_SEGMENT + random.nextInt(MAX_SEGMENT - MIN_SEGMENT + 1);
-    }
-
     private void updateTargets(boolean isSwinging) {
-        float currentReach = isSwinging ? (VERTICAL_REACH * SWING_TIGHTEN) : VERTICAL_REACH;
-        px[0] = (float) (random.nextGaussian() * 0.5f);
-        py[0] = VERTICAL_CENTRE + (float) (random.nextGaussian() * currentReach);
-        pz[0] = (float) (random.nextGaussian() * 0.5f);
+        ThreadLocalRandom rng = ThreadLocalRandom.current();
+        float horizScale = isSwinging ? (MAX_HORIZ_NORM * 0.65f) : MAX_HORIZ_NORM;
+        float vertScale = isSwinging ? (VERTICAL_REACH * SWING_TIGHTEN) : VERTICAL_REACH;
+
+        float gx = MathHelper.clamp((float) rng.nextGaussian() * 0.22f, -1.0f, 1.0f);
+        float gz = MathHelper.clamp((float) rng.nextGaussian() * 0.22f, -1.0f, 1.0f);
+        float gy = MathHelper.clamp((float) rng.nextGaussian() * 0.55f, -1.0f, 1.0f);
+
+        this.targetX = gx * horizScale;
+        this.targetZ = gz * horizScale;
+        this.targetY = MathHelper.clamp(VERTICAL_CENTRE + (gy * vertScale), 0.25f, 0.88f);
+        this.segmentLength = rng.nextInt(MIN_SEGMENT, MAX_SEGMENT + 1);
     }
 
     public Vec3d getDriftPosition(LivingEntity entity, boolean isSwinging) {
@@ -71,64 +67,19 @@ public class AimDrift {
         tick++;
         if (tick >= segmentLength) {
             tick = 0;
-            segmentLength = nextSegmentLength();
             updateTargets(isSwinging);
         }
 
-        float lerpSpeed = isSwinging ? 0.6f : 0.3f;
+        float blend = isSwinging ? 0.28f : 0.16f;
+        currX += (targetX - currX) * blend;
+        currY += (targetY - currY) * blend;
+        currZ += (targetZ - currZ) * blend;
 
-        x += (px[0] - x) * lerpSpeed;
-        y += (py[0] - y) * lerpSpeed;
-        z += (pz[0] - z) * lerpSpeed;
-
+        double halfW = entity.getWidth() * 0.5;
         return new Vec3d(
-                entity.getX() + (x * entity.getWidth()),
-                entity.getY() + (entity.getHeight() * y),
-                entity.getZ() + (z * entity.getWidth())
+                entity.getX() + (currX * halfW),
+                entity.getY() + (entity.getHeight() * currY),
+                entity.getZ() + (currZ * halfW)
         );
-    }
-
-    public float[] computeAngles(LivingEntity entity, boolean isSwinging) {
-        if (entity == null || mc.player == null) {
-            return new float[]{currentYaw, currentPitch};
-        }
-
-        Vec3d aimPos = getDriftPosition(entity, isSwinging);
-        Vec3d eyePos = mc.player.getEyePos();
-
-        double dx = aimPos.x - eyePos.x;
-        double dy = aimPos.y - eyePos.y;
-        double dz = aimPos.z - eyePos.z;
-        double hDist = Math.hypot(dx, dz);
-
-        float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
-        float pitch = MathHelper.clamp((float) -Math.toDegrees(Math.atan2(dy, hDist)), -89.9f, 89.9f);
-
-        currentYaw = yaw;
-        currentPitch = pitch;
-        initialized = true;
-
-        return new float[]{currentYaw, currentPitch};
-    }
-
-    public void applyRotation(LivingEntity entity, boolean isSwinging) {
-        if (entity == null || mc.player == null) return;
-
-        if (!initialized) {
-            currentYaw = Manager.ROTATION.getYaw();
-            currentPitch = Manager.ROTATION.getPitch();
-            initialized = true;
-        }
-
-        float[] angles = computeAngles(entity, isSwinging);
-        Manager.ROTATION.set(angles[0], angles[1]);
-    }
-
-    public float getYaw() {
-        return currentYaw;
-    }
-
-    public float getPitch() {
-        return currentPitch;
     }
 }

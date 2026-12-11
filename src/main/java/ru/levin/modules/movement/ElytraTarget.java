@@ -499,3 +499,66 @@ public class ElytraTarget extends Function {
         return new Vec3d(-Math.sin(yaw), 0, Math.cos(yaw));
     }
     
+    private void applyRotation(Vec3d aimPos) {
+        Vec3d eye = mc.player.getEyePos();
+        double dx = aimPos.x - eye.x;
+        double dy = aimPos.y - eye.y;
+        double dz = aimPos.z - eye.z;
+        double hDist = Math.sqrt(dx * dx + dz * dz);
+
+        float targetYaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
+        float targetPitch = MathHelper.clamp((float) -Math.toDegrees(Math.atan2(dy, hDist)), -89.9f, 89.9f);
+        applyRawAngles(targetYaw, targetPitch, mode.is("Legit") && nukePhase == NukePhase.RETURN_STRIKE);
+    }
+
+    private void applyRawAngles(float targetYaw, float targetPitch, boolean fastReturn) {
+        float currentYaw = Manager.ROTATION.getYaw();
+        float currentPitch = Manager.ROTATION.getPitch();
+
+        float deltaYaw = MathHelper.wrapDegrees(targetYaw - currentYaw);
+        float deltaPitch = targetPitch - currentPitch;
+
+        float absYaw = Math.abs(deltaYaw);
+        float absPitch = Math.abs(deltaPitch);
+
+        float speedMult = fastReturn ? 1.55f : 1.15f;
+        float maxYaw = maxYawSpeed.get().floatValue() * speedMult;
+        float maxPitch = maxPitchSpeed.get().floatValue() * speedMult;
+
+        float wobble = 0.97f + ThreadLocalRandom.current().nextFloat() * 0.06f;
+        float desiredYawStep = MathHelper.clamp(deltaYaw * (fastReturn ? 0.55f : 0.45f), -maxYaw, maxYaw) * wobble;
+        float desiredPitchStep = MathHelper.clamp(deltaPitch * (fastReturn ? 0.48f : 0.40f), -maxPitch, maxPitch) * wobble;
+
+        if (absYaw > 0.05f && Math.abs(desiredYawStep) < minYawSpeed.get().floatValue() * 0.50f) {
+            desiredYawStep = Math.copySign(Math.min(absYaw, minYawSpeed.get().floatValue() * 0.50f), deltaYaw);
+        }
+
+        float maxYawAccel = fastReturn ? 20.0f : 15.0f;
+        float maxPitchAccel = fastReturn ? 12.0f : 9.0f;
+        desiredYawStep = MathHelper.clamp(desiredYawStep, prevYawStep - maxYawAccel, prevYawStep + maxYawAccel);
+        desiredPitchStep = MathHelper.clamp(desiredPitchStep, prevPitchStep - maxPitchAccel, prevPitchStep + maxPitchAccel);
+
+        float nextYaw = currentYaw + desiredYawStep;
+        float nextPitch = MathHelper.clamp(currentPitch + desiredPitchStep, -89.9f, 89.9f);
+
+        float gcd = getGcd();
+        if (gcd > 0.0f) {
+            float diffYaw = nextYaw - currentYaw;
+            float diffPitch = nextPitch - currentPitch;
+            nextYaw = currentYaw + Math.round(diffYaw / gcd) * gcd;
+            nextPitch = MathHelper.clamp(currentPitch + Math.round(diffPitch / gcd) * gcd, -89.9f, 89.9f);
+        }
+
+        prevYawStep = nextYaw - currentYaw;
+        prevPitchStep = nextPitch - currentPitch;
+
+        float speedMag = Math.max(1.0f, (float) Math.hypot(prevYawStep, prevPitchStep));
+        Manager.ROTATION.setSmooth(nextYaw, nextPitch, 1.85f, speedMag, Math.max(1.0f, Math.abs(prevPitchStep)), true);
+    }
+
+    private float getGcd() {
+        double sens = mc.options.getMouseSensitivity().getValue();
+        double f = sens * 0.6 + 0.2;
+        return (float) (f * f * f * 1.2);
+    }
+}

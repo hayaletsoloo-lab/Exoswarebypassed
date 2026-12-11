@@ -472,7 +472,7 @@ public class ElytraTarget extends Function {
         prevYawStep = nextYaw - currentYaw;
         prevPitchStep = nextPitch - currentPitch;
 
-      float speedMag = Math.max(1.0f, (float) Math.hypot(prevYawStep, prevPitchStep));
+                float speedMag = Math.max(1.0f, (float) Math.hypot(prevYawStep, prevPitchStep));
         Manager.ROTATION.setSmooth(nextYaw, nextPitch, 1.85f, speedMag, Math.max(0.8f, Math.abs(prevPitchStep)), true);
     }
 
@@ -481,3 +481,7 @@ public class ElytraTarget extends Function {
         double f = sens * 0.6 + 0.2;
         return (float) (f * f * f * 1.2);
     }
+}
+
+
+      

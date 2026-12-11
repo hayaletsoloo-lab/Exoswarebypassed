@@ -312,7 +312,7 @@ public class AttackAura extends Function {
         }
         return list.get(0);
     }
-        private void handleAttackAndRotation(LivingEntity t) {
+            private void handleAttackAndRotation(LivingEntity t) {
         float currYaw = Manager.ROTATION.getYaw();
         float currPitch = Manager.ROTATION.getPitch();
 
@@ -652,7 +652,7 @@ public class AttackAura extends Function {
 
         Manager.ROTATION.set(ny, np);
     }
-        private void funtime(LivingEntity entity) {
+            private void funtime(LivingEntity entity) {
         Vec3d eye = mc.player.getEyePos();
         Vec3d base = entity.getPos();
 

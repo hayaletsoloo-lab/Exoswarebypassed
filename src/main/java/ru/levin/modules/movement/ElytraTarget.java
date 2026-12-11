@@ -9,10 +9,10 @@ import net.minecraft.util.math.Vec3d;
 import ru.levin.events.Event;
 import ru.levin.events.impl.EventUpdate;
 import ru.levin.manager.Manager;
-import ru.levin.modules.combat.rotation.AimDrift;
 import ru.levin.modules.Function;
 import ru.levin.modules.FunctionAnnotation;
 import ru.levin.modules.Type;
+import ru.levin.modules.combat.rotation.AimDrift;
 import ru.levin.modules.setting.BooleanSetting;
 import ru.levin.modules.setting.ModeSetting;
 import ru.levin.modules.setting.SliderSetting;
@@ -22,49 +22,56 @@ import ru.levin.util.player.TimerUtil;
 import java.util.concurrent.ThreadLocalRandom;
 
 @SuppressWarnings("All")
-@FunctionAnnotation(name = "ElytraTarget", desc = "Chases and intercepts targets on elytra, with ghost hit guard and silent firework", type = Type.Move)
+@FunctionAnnotation(name = "ElytraTarget", desc = "Tux-style front intercept and drag elytra target with Polar-safe rotation and zero-ghost guard", type = Type.Move)
 public class ElytraTarget extends Function {
 
-    public final ModeSetting mode = new ModeSetting("Mode", "Advanced", "Normal", "Advanced");
+    public final ModeSetting mode = new ModeSetting("Mode", "TuxKopter", "Normal", "SoulIntercept", "TuxKopter");
 
-    // --- Aim / prediction ---
-    private final SliderSetting predictTicks  = new SliderSetting("Max Predict Ticks", 3.0f, 0.5f, 8.0f, 0.5f);
-    private final BooleanSetting intercept    = new BooleanSetting("Intercept Fleeing", true);
-    private final SliderSetting overshoot     = new SliderSetting("Overshoot", 0.4f, 0.0f, 2.0f, 0.05f, () -> mode.is("Advanced"));
-    private final SliderSetting sideOffset    = new SliderSetting("Side Offset", 0.65f, 0.0f, 2.0f, 0.05f, () -> mode.is("Advanced"));
-    public final BooleanSetting prefer        = new BooleanSetting("Swap Side On Hit", true, () -> mode.is("Advanced"));
+    // --- Aim / Front Intercept & Drag ---
+    private final SliderSetting predictTicks  = new SliderSetting("Lead Ticks", 3.75f, 0.5f, 8.0f, 0.25f);
+    private final SliderSetting cutAheadLead  = new SliderSetting("Front Cut Lead", 0.85f, 0.0f, 2.2f, 0.05f);
+    private final BooleanSetting frontDrag    = new BooleanSetting("Front Momentum Drag", true, () -> mode.is("TuxKopter"));
+    private final SliderSetting dragStrength  = new SliderSetting("Drag Intensity", 0.22f, 0.0f, 0.65f, 0.02f, () -> mode.is("TuxKopter") && frontDrag.get());
+    private final BooleanSetting intercept    = new BooleanSetting("Dynamic Intercept", true);
+    private final SliderSetting overshoot     = new SliderSetting("Overshoot", 0.50f, 0.0f, 2.0f, 0.05f);
+    private final SliderSetting sideOffset    = new SliderSetting("Side Cut Offset", 0.45f, 0.0f, 1.6f, 0.05f);
+    public final BooleanSetting prefer        = new BooleanSetting("Swap Side On Hit", true);
 
-    // --- Rotation ---
+    // --- Rotation (Polar safe) ---
     private final BooleanSetting bodyDrift    = new BooleanSetting("Body Drift", true);
-    private final SliderSetting minYawSpeed   = new SliderSetting("Min Yaw Speed", 15f, 5f, 40f, 1f);
-    private final SliderSetting maxYawSpeed   = new SliderSetting("Max Yaw Speed", 40f, 15f, 90f, 1f);
-    private final SliderSetting maxPitchSpeed = new SliderSetting("Max Pitch Speed", 12f, 2f, 40f, 1f);
+    private final SliderSetting minYawSpeed   = new SliderSetting("Min Yaw Speed", 17f, 5f, 40f, 1f);
+    private final SliderSetting maxYawSpeed   = new SliderSetting("Max Yaw Speed", 38f, 15f, 80f, 1f);
+    private final SliderSetting maxPitchSpeed = new SliderSetting("Max Pitch Speed", 12f, 2f, 35f, 1f);
 
-    // --- Ghost hit guard ---
-    private final BooleanSetting ghostGuard   = new BooleanSetting("Ghost Hit Guard", true);
-    private final SliderSetting hitReach      = new SliderSetting("Hit Reach", 3.0f, 2.0f, 6.0f, 0.1f, () -> ghostGuard.get());
-    private final SliderSetting hitMargin     = new SliderSetting("Hit Margin", 0.35f, 0.0f, 1.0f, 0.05f, () -> ghostGuard.get());
+    // --- Zero Ghost Guard ---
+    private final BooleanSetting ghostGuard   = new BooleanSetting("Zero Ghost Guard", true);
+    private final SliderSetting hitReach      = new SliderSetting("Hit Reach", 3.0f, 2.0f, 4.5f, 0.05f, () -> ghostGuard.get());
+    private final SliderSetting hitMargin     = new SliderSetting("Hit Margin", 0.14f, 0.0f, 1.0f, 0.02f, () -> ghostGuard.get());
 
     // --- Firework ---
     private final BooleanSetting firework       = new BooleanSetting("Auto Firework", true);
     private final BooleanSetting silentFirework = new BooleanSetting("Silent Firework", true, () -> firework.get());
     private final BooleanSetting smartBoost     = new BooleanSetting("Smart Boost", true, () -> firework.get());
-    private final SliderSetting fireworkDelay   = new SliderSetting("Firework Delay (ms)", 900f, 300f, 2500f, 50f, () -> firework.get());
-    private final SliderSetting fireworkJitter  = new SliderSetting("Firework Jitter (ms)", 120f, 0f, 400f, 10f, () -> firework.get());
+    private final SliderSetting fireworkDelay   = new SliderSetting("Firework Delay (ms)", 920f, 430f, 2500f, 50f, () -> firework.get());
+    private final SliderSetting fireworkJitter  = new SliderSetting("Firework Jitter (ms)", 125f, 0f, 400f, 10f, () -> firework.get());
 
-    /** Set to true by AttackAura right after a hit: fire a rocket while attack cooldown is low anyway. */
     public boolean trueFireWork = false;
 
     private final TimerUtil fireworkTimer = new TimerUtil();
     private long jitterMs = 0L;
     private long trueSince = 0L;
+    private long lastFireworkMs = 0L;
+    private long lastFireworkTickMs = 0L;
+    private long passThroughUntilMs = 0L;
     private LivingEntity trackedTarget = null;
     private int sideSign = 1;
+    private float prevYawStep = 0f;
+    private float prevPitchStep = 0f;
     private final AimDrift aimDrift = new AimDrift();
 
     public ElytraTarget() {
         addSettings(
-                mode, predictTicks, intercept, overshoot, sideOffset, prefer,
+                mode, predictTicks, cutAheadLead, frontDrag, dragStrength, intercept, overshoot, sideOffset, prefer,
                 bodyDrift, minYawSpeed, maxYawSpeed, maxPitchSpeed,
                 ghostGuard, hitReach, hitMargin,
                 firework, silentFirework, smartBoost, fireworkDelay, fireworkJitter
@@ -76,6 +83,11 @@ public class ElytraTarget extends Function {
         trackedTarget = null;
         trueFireWork = false;
         trueSince = 0L;
+        lastFireworkMs = 0L;
+        lastFireworkTickMs = 0L;
+        passThroughUntilMs = 0L;
+        prevYawStep = 0f;
+        prevPitchStep = 0f;
         jitterMs = rollJitter();
         fireworkTimer.reset();
         super.onEnable();
@@ -86,6 +98,9 @@ public class ElytraTarget extends Function {
         aimDrift.setTarget(null);
         trackedTarget = null;
         trueFireWork = false;
+        passThroughUntilMs = 0L;
+        prevYawStep = 0f;
+        prevPitchStep = 0f;
         super.onDisable();
     }
 
@@ -98,41 +113,69 @@ public class ElytraTarget extends Function {
                 ? Manager.FUNCTION_MANAGER.attackAura.target
                 : null;
 
-        if (firework.get() && mc.player.isGliding() && mc.currentScreen == null) {
-            handleFirework(trackedTarget);
+        if (mc.player.isGliding()) {
+            if (mode.is("TuxKopter") && frontDrag.get() && trackedTarget != null) {
+                applyFrontDrag(trackedTarget);
+            }
+            if (firework.get() && mc.currentScreen == null) {
+                handleFirework(trackedTarget);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ front drag (tuxkopter style)
+
+    private void applyFrontDrag(LivingEntity target) {
+        double ahead = isAhead(target);
+        double dist = boxDistance(mc.player.getEyePos(), target.getBoundingBox());
+        if (ahead > 0.20 && dist <= 4.2 && !isPostFireworkWindow(150L)) {
+            Vec3d vel = mc.player.getVelocity();
+            double factor = MathHelper.clamp(1.0 - dragStrength.get().doubleValue(), 0.45, 0.99);
+            mc.player.setVelocity(vel.x * factor, vel.y, vel.z * factor);
         }
     }
 
     // ------------------------------------------------------------------ firework
 
+    public void markFireworkUsed() {
+        long now = System.currentTimeMillis();
+        this.lastFireworkMs = now;
+        this.lastFireworkTickMs = now;
+    }
+
+    public boolean isPostFireworkWindow(long windowMs) {
+        return lastFireworkMs > 0L && (System.currentTimeMillis() - lastFireworkMs) <= windowMs;
+    }
+
     private void handleFirework(LivingEntity target) {
         long now = System.currentTimeMillis();
+        if (now - lastFireworkTickMs < 420L) return;
 
         if (trueFireWork) {
             if (trueSince == 0L) trueSince = now;
-            if (now - trueSince > 500L) { trueFireWork = false; trueSince = 0L; }
+            if (now - trueSince > 400L) { trueFireWork = false; trueSince = 0L; }
         }
 
-        if (!fireworkTimer.hasTimeElapsed(350L)) return; // hard minimum gap
+        if (!fireworkTimer.hasTimeElapsed(420L)) return;
 
         double cooldown = mc.player.getAttackCooldownProgress(0.5f);
-        double dist = target != null ? mc.player.getPos().distanceTo(target.getPos()) : 99.0;
+        double dist = target != null ? mc.player.getEyePos().distanceTo(target.getBoundingBox().getCenter()) : 99.0;
 
-        // Swapping the held item resets attack cooldown, so never swap while a hit is about to be ready.
-        boolean cooldownSafe = target == null || cooldown < 0.45 || dist > hitReach.get().doubleValue() + 2.0;
+        boolean cooldownSafe = target == null || cooldown < 0.35 || dist > hitReach.get().doubleValue() + 1.6;
         if (!cooldownSafe) return;
 
         boolean losing = false;
         if (smartBoost.get() && target != null && dist > 6.0) {
             double mySpeed = mc.player.getVelocity().length();
             double targetSpeed = motion(target).length();
-            losing = mySpeed < targetSpeed + 0.05;
+            losing = mySpeed < targetSpeed + 0.04;
         }
 
-        boolean timerReady = fireworkTimer.hasTimeElapsed(fireworkDelay.get().longValue() + jitterMs);
+        boolean timerReady = fireworkTimer.hasTimeElapsed(Math.max(450L, fireworkDelay.get().longValue() + jitterMs));
 
-        if (trueFireWork || losing || timerReady) {
+        if ((trueFireWork && cooldown < 0.25) || losing || timerReady) {
             useFirework();
+            markFireworkUsed();
             fireworkTimer.reset();
             jitterMs = rollJitter();
             trueFireWork = false;
@@ -143,21 +186,26 @@ public class ElytraTarget extends Function {
     private void useFirework() {
         int slot = -1;
         for (int i = 0; i < 9; i++) {
-            if (mc.player.getInventory().getStack(i).isOf(Items.FIREWORK_ROCKET)) { slot = i; break; }
+            if (mc.player.getInventory().getStack(i).isOf(Items.FIREWORK_ROCKET)) {
+                slot = i;
+                break;
+            }
         }
 
+        int original = mc.player.getInventory().selectedSlot;
         if (!silentFirework.get() || slot == -1) {
             InventoryUtil.inventorySwapClick2(Items.FIREWORK_ROCKET, true, false);
             return;
         }
 
-        // Hotbar select -> use -> select back. The server sees the rocket actually held when it is used,
-        // and the slot-back packet follows on the next interaction tick like a normal player.
-        int original = mc.player.getInventory().selectedSlot;
-        mc.player.getInventory().selectedSlot = slot;
+        if (slot != original) {
+            mc.player.getInventory().selectedSlot = slot;
+        }
         mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
         mc.player.swingHand(Hand.MAIN_HAND);
-        mc.player.getInventory().selectedSlot = original;
+        if (slot != original) {
+            mc.player.getInventory().selectedSlot = original;
+        }
     }
 
     private long rollJitter() {
@@ -166,23 +214,18 @@ public class ElytraTarget extends Function {
         return ThreadLocalRandom.current().nextInt(-j, j + 1);
     }
 
-    // ------------------------------------------------------------------ ghost hit guard
+    // ------------------------------------------------------------------ zero ghost hit guard
 
     public void nextPhase(LivingEntity target) {
         if (!prefer.get()) return;
         sideSign = -sideSign;
     }
 
-    /**
-     * True when a hit now will still be inside reach once the server processes it.
-     * Looks one tick ahead for both players and refuses hits while we are in front of the target
-     * and drifting away from it (the typical overtake ghost hit).
-     */
     public boolean isHitSafe(LivingEntity target) {
         if (!ghostGuard.get()) return true;
         if (mc.player == null || target == null) return false;
 
-        double limit = hitReach.get().doubleValue() - hitMargin.get().doubleValue();
+        double limit = Math.min(3.05, hitReach.get().doubleValue()) - hitMargin.get().doubleValue();
 
         Vec3d eye = mc.player.getEyePos();
         Vec3d eyeNext = eye.add(mc.player.getVelocity());
@@ -192,12 +235,81 @@ public class ElytraTarget extends Function {
         double nowDist = boxDistance(eye, box);
         double nextDist = boxDistance(eyeNext, boxNext);
 
-        if (nowDist > limit || nextDist > limit) return false;
+        return nowDist <= limit || nextDist <= limit;
+    }
 
-        boolean ahead = isAhead(target) > 0.35;
-        if (ahead && nextDist > nowDist) return false;
+    public boolean canHitInFlight(LivingEntity target, double attackRange) {
+        if (mc.player == null || target == null || !target.isAlive() || target.isDead()) return false;
 
-        return true;
+        double clampedRange = Math.min(attackRange, 3.05);
+        double dist = boxDistance(mc.player.getEyePos(), target.getBoundingBox());
+        if (dist > clampedRange) return false;
+
+        if (!ghostGuard.get()) return true;
+        if (isPostFireworkWindow(110L)) return false;
+
+        boolean postRocket = isPostFireworkWindow(450L);
+        double margin = postRocket ? Math.max(0.05, hitMargin.get().doubleValue() * 0.5) : hitMargin.get().doubleValue();
+        double limit = Math.max(0.0, Math.min(clampedRange, hitReach.get().doubleValue()) - margin);
+
+        Vec3d eye = mc.player.getEyePos();
+        Vec3d myVel = mc.player.getVelocity();
+        Vec3d tVel = motion(target);
+
+        Vec3d eyeMid = eye.add(myVel.multiply(0.5));
+        Vec3d eyeNext = eye.add(myVel);
+
+        Box box = target.getBoundingBox();
+        Box boxMid = box.offset(tVel.multiply(0.5));
+        Box boxNext = box.offset(tVel);
+
+        double dNow = boxDistance(eye, box);
+        double dMid = boxDistance(eyeMid, boxMid);
+        double dNext = boxDistance(eyeNext, boxNext);
+
+        double minPhaseDist = Math.min(dNow, Math.min(dMid, dNext));
+        return minPhaseDist <= limit;
+    }
+
+    public boolean isPassThroughHitStable(LivingEntity target, double maxRange) {
+        if (mc.player == null || target == null || !target.isAlive() || target.isDead()) {
+            return false;
+        }
+        if (isPostFireworkWindow(110L)) {
+            return false;
+        }
+
+        long now = System.currentTimeMillis();
+        double effectiveMax = Math.min(maxRange, 3.05);
+
+        Vec3d eye = mc.player.getEyePos();
+        Vec3d myVel = mc.player.getVelocity();
+        Vec3d tVel = motion(target);
+
+        Vec3d predictedPos = interceptPoint(target);
+        Vec3d deltaShift = predictedPos.subtract(target.getPos());
+        Box currBox = target.getBoundingBox();
+        Box predBox = currBox.offset(deltaShift);
+
+        double currDist = boxDistance(eye, currBox);
+        double predDist = boxDistance(eye.add(myVel), predBox.offset(tVel));
+
+        if (currDist > effectiveMax && predDist > effectiveMax) {
+            return false;
+        }
+
+        double ahead = isAhead(target);
+        Vec3d toTargetNow = currBox.getCenter().subtract(eye);
+        Vec3d relVel = myVel.subtract(tVel);
+        double closingSpeed = toTargetNow.lengthSquared() > 1.0E-6
+                ? relVel.dotProduct(toTargetNow.normalize())
+                : 0.0;
+
+        if (currDist <= Math.min(3.05, hitReach.get().doubleValue()) && (ahead >= -0.30 || closingSpeed >= -0.50)) {
+            passThroughUntilMs = Math.max(passThroughUntilMs, now + 190L);
+        }
+
+        return now <= passThroughUntilMs || currDist <= effectiveMax;
     }
 
     private double isAhead(LivingEntity target) {
@@ -215,7 +327,7 @@ public class ElytraTarget extends Function {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
-    // ------------------------------------------------------------------ aiming
+    // ------------------------------------------------------------------ front intercept & aiming
 
     public void overtakingElytra(LivingEntity target, boolean attack) {
         if (mc.player == null || target == null) return;
@@ -224,27 +336,23 @@ public class ElytraTarget extends Function {
         Vec3d predicted = interceptPoint(target);
         Vec3d dir = flatDirection(target);
 
-        Vec3d aim;
-        if (isAhead(target) > 0.2) {
-            // We are in front of the target: aim for a trailing side point instead of crossing its path.
-            Vec3d side = new Vec3d(-dir.z, 0, dir.x).multiply(sideOffset.get().doubleValue() * sideSign);
-            Vec3d back = dir.multiply(-0.6);
-            aim = predicted.add(side).add(back);
-        } else {
-            aim = predicted.add(tv.multiply(overshoot.get().doubleValue()));
-        }
+        double frontMult = mode.is("TuxKopter") ? 1.25 : 1.0;
+        Vec3d cutAhead = dir.multiply((cutAheadLead.get().doubleValue() + overshoot.get().doubleValue() * 0.65) * frontMult);
+        Vec3d side = new Vec3d(-dir.z, 0, dir.x).multiply(sideOffset.get().doubleValue() * sideSign);
 
+        Vec3d aim = predicted.add(cutAhead).add(side).add(tv.multiply(overshoot.get().doubleValue() * 0.4));
         applyRotation(aim.add(bodyOffset(target, attack)));
     }
 
     public void targetDefault(LivingEntity target, boolean attack) {
         if (mc.player == null || target == null) return;
-        applyRotation(interceptPoint(target).add(bodyOffset(target, attack)));
+        Vec3d dir = flatDirection(target);
+        Vec3d leadPos = interceptPoint(target).add(dir.multiply(cutAheadLead.get().doubleValue() * 0.65));
+        applyRotation(leadPos.add(bodyOffset(target, attack)));
     }
 
-    /** Offset from the target's feet to the point we aim at. Drifts randomly inside the hitbox; call once per tick. */
     private Vec3d bodyOffset(LivingEntity target, boolean attacking) {
-        if (!bodyDrift.get()) return new Vec3d(0, target.getHeight() * 0.5, 0);
+        if (!bodyDrift.get()) return new Vec3d(0, target.getHeight() * 0.55, 0);
         aimDrift.setTarget(target);
         return aimDrift.getDriftPosition(target, attacking).subtract(target.getPos());
     }
@@ -253,9 +361,10 @@ public class ElytraTarget extends Function {
         Vec3d tv = motion(target);
         double t = predictTicks.get().doubleValue();
         if (intercept.get()) {
-            double dist = mc.player.getPos().distanceTo(target.getPos());
-            double mySpeed = Math.max(mc.player.getVelocity().length(), 0.35);
-            t = MathHelper.clamp(dist / mySpeed, 0.0, t);
+            double dist = mc.player.getEyePos().distanceTo(target.getBoundingBox().getCenter());
+            double mySpeed = Math.max(mc.player.getVelocity().length(), 0.45);
+            double leadBoost = 1.0 + (cutAheadLead.get().doubleValue() * 0.40);
+            t = MathHelper.clamp((dist / mySpeed) * leadBoost, 0.6, t);
         }
         return target.getPos().add(tv.multiply(t));
     }
@@ -280,17 +389,55 @@ public class ElytraTarget extends Function {
         double dz = aimPos.z - eye.z;
         double hDist = Math.sqrt(dx * dx + dz * dz);
 
-        float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
-        float pitch = MathHelper.clamp((float) -Math.toDegrees(Math.atan2(dy, hDist)), -89.9f, 89.9f);
+        float targetYaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
+        float targetPitch = MathHelper.clamp((float) -Math.toDegrees(Math.atan2(dy, hDist)), -89.9f, 89.9f);
 
-        float dYaw = Math.abs(MathHelper.wrapDegrees(yaw - Manager.ROTATION.getYaw()));
-        float dPitch = Math.abs(pitch - Manager.ROTATION.getPitch());
+        float currentYaw = Manager.ROTATION.getYaw();
+        float currentPitch = Manager.ROTATION.getPitch();
 
-        // Speed scales with the angular error: fast when far off, gentle when close. Random per tick.
-        float wobble = 0.92f + ThreadLocalRandom.current().nextFloat() * 0.16f;
-        float yawSpeed = MathHelper.clamp(dYaw * 0.35f, minYawSpeed.get().floatValue(), maxYawSpeed.get().floatValue()) * wobble;
-        float pitchSpeed = MathHelper.clamp(dPitch * 0.3f, 1.5f, maxPitchSpeed.get().floatValue()) * wobble;
+        float deltaYaw = MathHelper.wrapDegrees(targetYaw - currentYaw);
+        float deltaPitch = targetPitch - currentPitch;
 
-        Manager.ROTATION.setSmooth(yaw, pitch, 1.6f, yawSpeed, pitchSpeed, true);
+        float absYaw = Math.abs(deltaYaw);
+        float absPitch = Math.abs(deltaPitch);
+
+        float wobble = 0.95f + ThreadLocalRandom.current().nextFloat() * 0.10f;
+        float desiredYawStep = MathHelper.clamp(deltaYaw * 0.30f, -maxYawSpeed.get().floatValue(), maxYawSpeed.get().floatValue()) * wobble;
+        float desiredPitchStep = MathHelper.clamp(deltaPitch * 0.24f, -maxPitchSpeed.get().floatValue(), maxPitchSpeed.get().floatValue()) * wobble;
+
+        if (absYaw > 0.05f && Math.abs(desiredYawStep) < minYawSpeed.get().floatValue() * 0.45f) {
+            desiredYawStep = Math.copySign(Math.min(absYaw, minYawSpeed.get().floatValue() * 0.45f), deltaYaw);
+        }
+
+        float maxYawAccel = 10.0f;
+        float maxPitchAccel = 4.5f;
+        desiredYawStep = MathHelper.clamp(desiredYawStep, prevYawStep - maxYawAccel, prevYawStep + maxYawAccel);
+        desiredPitchStep = MathHelper.clamp(desiredPitchStep, prevPitchStep - maxPitchAccel, prevPitchStep + maxPitchAccel);
+
+        if (absYaw < 4.0f) desiredYawStep *= 0.65f;
+        if (absPitch < 3.0f) desiredPitchStep *= 0.65f;
+
+        float nextYaw = currentYaw + desiredYawStep;
+        float nextPitch = MathHelper.clamp(currentPitch + desiredPitchStep, -89.9f, 89.9f);
+
+        float gcd = getGcd();
+        if (gcd > 0.0f) {
+            float diffYaw = nextYaw - currentYaw;
+            float diffPitch = nextPitch - currentPitch;
+            nextYaw = currentYaw + Math.round(diffYaw / gcd) * gcd;
+            nextPitch = MathHelper.clamp(currentPitch + Math.round(diffPitch / gcd) * gcd, -89.9f, 89.9f);
+        }
+
+        prevYawStep = nextYaw - currentYaw;
+        prevPitchStep = nextPitch - currentPitch;
+
+        float speedMag = Math.max(1.0f, (float) Math.hypot(prevYawStep, prevPitchStep));
+        Manager.ROTATION.setSmooth(nextYaw, nextPitch, 1.85f, speedMag, Math.max(0.8f, Math.abs(prevPitchStep)), true);
+    }
+
+    private float getGcd() {
+        double sens = mc.options.getMouseSensitivity().getValue();
+        double f = sens * 0.6 + 0.2;
+        return (float) (f * f * f * 1.2);
     }
 }

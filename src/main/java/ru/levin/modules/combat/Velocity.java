@@ -148,8 +148,8 @@ public class Velocity extends Function {
         }
 
         ElytraTarget ely = Manager.FUNCTION_MANAGER != null ? Manager.FUNCTION_MANAGER.elytraTarget : null;
-        if (ely != null && ely.isPostFireworkWindow(240L)) return true;
-
+        if (ely != null && ely.isState() && ely.isRocketBusy()) return true;
+        
         return false;
     }
 

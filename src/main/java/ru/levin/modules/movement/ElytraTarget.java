@@ -2,6 +2,7 @@ package ru.levin.modules.movement;
 
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.Items;
+import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.MathHelper;
@@ -63,6 +64,8 @@ public class ElytraTarget extends Function {
     private long lastFireworkMs = 0L;
     private long lastFireworkTickMs = 0L;
     private long passThroughUntilMs = 0L;
+    private int pendingReturnSlot = -1;
+    private long restoreSlotAtMs = 0L;
     private LivingEntity trackedTarget = null;
     private int sideSign = 1;
     private float prevYawStep = 0f;
@@ -86,6 +89,8 @@ public class ElytraTarget extends Function {
         lastFireworkMs = 0L;
         lastFireworkTickMs = 0L;
         passThroughUntilMs = 0L;
+        pendingReturnSlot = -1;
+        restoreSlotAtMs = 0L;
         prevYawStep = 0f;
         prevPitchStep = 0f;
         jitterMs = rollJitter();
@@ -95,6 +100,7 @@ public class ElytraTarget extends Function {
 
     @Override
     public void onDisable() {
+        flushPendingSlotReturn();
         aimDrift.setTarget(null);
         trackedTarget = null;
         trueFireWork = false;
@@ -114,12 +120,24 @@ public class ElytraTarget extends Function {
                 : null;
 
         if (mc.player.isGliding()) {
+            long now = System.currentTimeMillis();
+            if (pendingReturnSlot != -1 && now >= restoreSlotAtMs) {
+                int returnSlot = pendingReturnSlot;
+                pendingReturnSlot = -1;
+                restoreSlotAtMs = 0L;
+                if (mc.player.getInventory().selectedSlot != returnSlot) {
+                    sendSlotPacket(returnSlot);
+                }
+            }
+
             if (mode.is("TuxKopter") && frontDrag.get() && trackedTarget != null) {
                 applyFrontDrag(trackedTarget);
             }
             if (firework.get() && mc.currentScreen == null) {
                 handleFirework(trackedTarget);
             }
+        } else {
+            flushPendingSlotReturn();
         }
     }
 
@@ -183,29 +201,52 @@ public class ElytraTarget extends Function {
         }
     }
 
-    private void useFirework() {
-        int slot = -1;
+    private int findFireworkHotbarSlot() {
+        if (mc.player == null) return -1;
         for (int i = 0; i < 9; i++) {
             if (mc.player.getInventory().getStack(i).isOf(Items.FIREWORK_ROCKET)) {
-                slot = i;
-                break;
+                return i;
             }
         }
+        return -1;
+    }
 
+    private void sendSlotPacket(int slot) {
+        if (mc.player == null || mc.getNetworkHandler() == null) return;
+        if (slot < 0 || slot > 8) return;
+        mc.player.getInventory().selectedSlot = slot;
+        mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slot));
+    }
+
+    private void flushPendingSlotReturn() {
+        if (pendingReturnSlot == -1) return;
+        int returnSlot = pendingReturnSlot;
+        pendingReturnSlot = -1;
+        restoreSlotAtMs = 0L;
+        if (mc.player != null && mc.player.getInventory().selectedSlot != returnSlot) {
+            sendSlotPacket(returnSlot);
+        }
+    }
+
+    private void useFirework() {
+        if (mc.player == null || mc.interactionManager == null) return;
+
+        int slot = findFireworkHotbarSlot();
         int original = mc.player.getInventory().selectedSlot;
+
         if (!silentFirework.get() || slot == -1) {
             InventoryUtil.inventorySwapClick2(Items.FIREWORK_ROCKET, true, false);
             return;
         }
 
         if (slot != original) {
-            mc.player.getInventory().selectedSlot = slot;
+            sendSlotPacket(slot);
+            pendingReturnSlot = original;
+            restoreSlotAtMs = System.currentTimeMillis() + ThreadLocalRandom.current().nextLong(45L, 76L);
         }
+
         mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
         mc.player.swingHand(Hand.MAIN_HAND);
-        if (slot != original) {
-            mc.player.getInventory().selectedSlot = original;
-        }
     }
 
     private long rollJitter() {
@@ -431,7 +472,7 @@ public class ElytraTarget extends Function {
         prevYawStep = nextYaw - currentYaw;
         prevPitchStep = nextPitch - currentPitch;
 
-        float speedMag = Math.max(1.0f, (float) Math.hypot(prevYawStep, prevPitchStep));
+      float speedMag = Math.max(1.0f, (float) Math.hypot(prevYawStep, prevPitchStep));
         Manager.ROTATION.setSmooth(nextYaw, nextPitch, 1.85f, speedMag, Math.max(0.8f, Math.abs(prevPitchStep)), true);
     }
 
@@ -440,4 +481,3 @@ public class ElytraTarget extends Function {
         double f = sens * 0.6 + 0.2;
         return (float) (f * f * f * 1.2);
     }
-}

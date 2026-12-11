@@ -54,8 +54,7 @@ public class ElytraTarget extends Function {
     private long lastRocketMs = 0L;
     private long currentCycleDelayMs = 1000L;
 
-    // Silah cooldown (lastAttackedTicks) senkronunu bozmamak için takip alanları
-    private int frozenLastAttackedTicks = 0;
+    // Silah bekleme durumu koruması için aktif sıra bayrağı
     private boolean preserveCooldownActive = false;
 
     public ElytraTarget() {
@@ -92,7 +91,7 @@ public class ElytraTarget extends Function {
         if (mc.player == null || mc.world == null) return;
         if (!(event instanceof EventUpdate)) return;
 
-        // Fişek geçişi sırasında silah bekleme süresini koru
+        // Fişek geçişi sırasında silah bekleme koruma durumunu güncelle
         syncWeaponCooldownProtection();
 
         // AttackAura açık değilse veya elitrada süzülmüyorsak çalışma
@@ -353,18 +352,7 @@ public class ElytraTarget extends Function {
             preserveCooldownActive = false;
             return;
         }
-
-        if (rocketStep != RocketStep.IDLE) {
-            if (!preserveCooldownActive) {
-                frozenLastAttackedTicks = mc.player.lastAttackedTicks;
-                preserveCooldownActive = true;
-            }
-            if (mc.player.lastAttackedTicks < frozenLastAttackedTicks) {
-                mc.player.lastAttackedTicks = frozenLastAttackedTicks;
-            }
-        } else {
-            preserveCooldownActive = false;
-        }
+        preserveCooldownActive = (rocketStep != RocketStep.IDLE);
     }
 
     private long computeNextDelayMs() {
@@ -410,13 +398,10 @@ public class ElytraTarget extends Function {
                 if (!shouldCatchUp) return;
 
                 if (mc.player.getOffHandStack().isOf(Items.FIREWORK_ROCKET)) {
-                    frozenLastAttackedTicks = mc.player.lastAttackedTicks;
-                    preserveCooldownActive = true;
                     mc.interactionManager.interactItem(mc.player, Hand.OFF_HAND);
                     mc.player.swingHand(Hand.OFF_HAND);
                     lastRocketMs = now;
                     currentCycleDelayMs = computeNextDelayMs();
-                    preserveCooldownActive = false;
                     return;
                 }
 
@@ -425,8 +410,6 @@ public class ElytraTarget extends Function {
 
                 activeClientSlot = mc.player.getInventory().selectedSlot;
                 rocketSlot = foundSlot;
-                frozenLastAttackedTicks = mc.player.lastAttackedTicks;
-                preserveCooldownActive = true;
 
                 if (mc.getNetworkHandler() != null && foundSlot != activeClientSlot) {
                     mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(foundSlot));
@@ -437,7 +420,6 @@ public class ElytraTarget extends Function {
                     mc.player.swingHand(Hand.MAIN_HAND);
                     lastRocketMs = now;
                     currentCycleDelayMs = computeNextDelayMs();
-                    preserveCooldownActive = false;
                 }
             }
 
@@ -462,7 +444,6 @@ public class ElytraTarget extends Function {
                     }
                     activeClientSlot = -1;
                     rocketSlot = -1;
-                    preserveCooldownActive = false;
                     rocketStep = RocketStep.IDLE;
                 }
             }
@@ -488,4 +469,4 @@ public class ElytraTarget extends Function {
         }
         return -1;
     }
-}
+                }

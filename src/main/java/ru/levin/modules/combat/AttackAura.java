@@ -16,7 +16,6 @@ import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec2f;
 import net.minecraft.util.math.Vec3d;
 import ru.levin.events.Event;
 import ru.levin.events.impl.EventUpdate;
@@ -243,7 +242,7 @@ public class AttackAura extends Function {
             motion.setPitch(Manager.ROTATION.getPitch());
         }
     }
-    @Override
+        @Override
     protected void onEnable() {
         super.onEnable();
     }
@@ -338,15 +337,19 @@ public class AttackAura extends Function {
             double dz = aimPos.z - eyePos.z;
             double hDist = Math.sqrt(dx * dx + dz * dz);
 
-            float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
-            float pitch = (float) -Math.toDegrees(Math.atan2(dy, hDist));
-            float maxPitchClamp = correction.get() && correctionType.is("Focus") ? 35.0f : 45.0f;
-            pitch = MathHelper.clamp(pitch, -maxPitchClamp, maxPitchClamp);
+            float targetYaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
+            float targetPitch = (float) -Math.toDegrees(Math.atan2(dy, hDist));
 
-            float slowYawSpeed = 15.0f + (float) (Math.random() * 5.0f);
-            float controlledPitchSpeed = 2.0f + (float) (Math.random() * 1.0f);
+            float yawDiff = Math.abs(MathHelper.wrapDegrees(targetYaw - currYaw));
+            float pitchDiff = Math.abs(targetPitch - currPitch);
 
-            Manager.ROTATION.setSmooth(yaw, pitch, 1.25f, slowYawSpeed, controlledPitchSpeed, true);
+            float maxPitchClamp = correction.get() && correctionType.is("Focus") ? 30.0f : 42.0f;
+            targetPitch = MathHelper.clamp(targetPitch, -maxPitchClamp, maxPitchClamp);
+
+            float dynamicYawSpeed = MathHelper.clamp(yawDiff * 0.35f + 4.5f, 5.0f, 18.0f);
+            float dynamicPitchSpeed = MathHelper.clamp(pitchDiff * 0.25f + 1.2f, 1.2f, 4.5f);
+
+            Manager.ROTATION.setSmooth(targetYaw, targetPitch, 0.95f, dynamicYawSpeed, dynamicPitchSpeed, true);
 
             if (isSwinging) {
                 attackTarget(mc.player);

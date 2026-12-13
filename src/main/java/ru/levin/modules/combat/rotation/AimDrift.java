@@ -7,12 +7,12 @@ import net.minecraft.util.math.Vec3d;
 import java.util.concurrent.ThreadLocalRandom;
 
 public class AimDrift {
-    private static final int MIN_SEGMENT = 10;
-    private static final int MAX_SEGMENT = 24;
-    private static final float VERTICAL_CENTRE = 0.64f;
-    private static final float VERTICAL_REACH = 0.14f;
-    private static final float SWING_TIGHTEN = 0.45f;
-    private static final float MAX_HORIZ_NORM = 0.42f;
+    private static final int MIN_SEGMENT = 12;
+    private static final int MAX_SEGMENT = 26;
+    private static final float VERTICAL_CENTRE = 0.62f;
+    private static final float VERTICAL_REACH = 0.12f;
+    private static final float SWING_TIGHTEN = 0.35f;
+    private static final float MAX_HORIZ_NORM = 0.36f;
 
     private LivingEntity target;
     private float targetX = 0.0f;
@@ -48,16 +48,16 @@ public class AimDrift {
 
     private void updateTargets(boolean isSwinging) {
         ThreadLocalRandom rng = ThreadLocalRandom.current();
-        float horizScale = isSwinging ? (MAX_HORIZ_NORM * 0.65f) : MAX_HORIZ_NORM;
+        float horizScale = isSwinging ? (MAX_HORIZ_NORM * 0.50f) : MAX_HORIZ_NORM;
         float vertScale = isSwinging ? (VERTICAL_REACH * SWING_TIGHTEN) : VERTICAL_REACH;
 
-        float gx = MathHelper.clamp((float) rng.nextGaussian() * 0.22f, -1.0f, 1.0f);
-        float gz = MathHelper.clamp((float) rng.nextGaussian() * 0.22f, -1.0f, 1.0f);
-        float gy = MathHelper.clamp((float) rng.nextGaussian() * 0.55f, -1.0f, 1.0f);
+        float gx = MathHelper.clamp((float) rng.nextGaussian() * 0.18f, -1.0f, 1.0f);
+        float gz = MathHelper.clamp((float) rng.nextGaussian() * 0.18f, -1.0f, 1.0f);
+        float gy = MathHelper.clamp((float) rng.nextGaussian() * 0.42f, -1.0f, 1.0f);
 
         this.targetX = gx * horizScale;
         this.targetZ = gz * horizScale;
-        this.targetY = MathHelper.clamp(VERTICAL_CENTRE + (gy * vertScale), 0.25f, 0.88f);
+        this.targetY = MathHelper.clamp(VERTICAL_CENTRE + (gy * vertScale), 0.30f, 0.84f);
         this.segmentLength = rng.nextInt(MIN_SEGMENT, MAX_SEGMENT + 1);
     }
 
@@ -70,7 +70,7 @@ public class AimDrift {
             updateTargets(isSwinging);
         }
 
-        float blend = isSwinging ? 0.28f : 0.16f;
+        float blend = isSwinging ? 0.22f : 0.13f;
         currX += (targetX - currX) * blend;
         currY += (targetY - currY) * blend;
         currZ += (targetZ - currZ) * blend;

@@ -185,8 +185,10 @@ public class AttackAura extends Function {
                     && mc.player.getVelocity().y < -0.05
                     && mc.player.fallDistance > 0.0f
                     && AuraUtil.getDistance(target) <= distance.get().doubleValue() + 0.4
-                    && mc.player.getAttackCooldownProgress(0.5f) >= 0.75f) {
-                e.setMovementForward(e.getMovementForward() * 0.25f);
+                    && mc.player.getAttackCooldownProgress(0.5f) >= 0.85f) {
+                if (mc.player.isSprinting()) {
+                    mc.player.setSprinting(false);
+                }
                 e.setSprint(false);
             }
             if (correction.get() && (correctionType.is("Free") || correctionType.is("Focus"))) {
@@ -326,7 +328,7 @@ public class AttackAura extends Function {
             return;
         }
 
-                if (mode.is("AimDrift")) {
+        if (mode.is("AimDrift")) {
             aimDrift.setTarget(t);
             boolean isSwinging = canAttackNow && passRay && noPotion;
 
@@ -343,20 +345,19 @@ public class AttackAura extends Function {
             float yawDiff = Math.abs(MathHelper.wrapDegrees(targetYaw - currYaw));
             float pitchDiff = Math.abs(targetPitch - currPitch);
 
-            float maxPitchClamp = correction.get() && correctionType.is("Focus") ? 35.0f : 45.0f;
+            float maxPitchClamp = correction.get() && correctionType.is("Focus") ? 32.0f : 42.0f;
             targetPitch = MathHelper.clamp(targetPitch, -maxPitchClamp, maxPitchClamp);
 
-            float dynamicYawSpeed = MathHelper.clamp(yawDiff * 0.55f + 8.0f, 10.0f, 34.0f);
-            float dynamicPitchSpeed = MathHelper.clamp(pitchDiff * 0.40f + 2.5f, 2.5f, 9.0f);
+            float dynamicYawSpeed = MathHelper.clamp(yawDiff * 0.42f + 6.0f, 8.0f, 24.0f);
+            float dynamicPitchSpeed = MathHelper.clamp(pitchDiff * 0.30f + 1.8f, 1.8f, 6.5f);
 
-            Manager.ROTATION.setSmooth(targetYaw, targetPitch, 1.05f, dynamicYawSpeed, dynamicPitchSpeed, true);
+            Manager.ROTATION.setSmooth(targetYaw, targetPitch, 1.0f, dynamicYawSpeed, dynamicPitchSpeed, true);
 
             if (isSwinging) {
                 attackTarget(mc.player);
             }
             return;
-                }
-        
+        }
 
         if (mode.is("KoopinAc") || mode.is("1.8.8")) {
             koopinVector(t, true);
@@ -452,13 +453,7 @@ public class AttackAura extends Function {
             }
             return;
         }
-
-        if (canAttackNow && passRay && noPotion) {
-            attackTarget(mc.player);
-        }
-        setRotation(t, true);
-    }
-        private float pitchStep(float diff, float limit) {
+    private float pitchStep(float diff, float limit) {
         return MathHelper.clamp(diff, -limit, limit);
     }
 
@@ -722,8 +717,13 @@ public class AttackAura extends Function {
                 && mc.options.jumpKey.isPressed();
 
         if (setting.get("Только критами") && !restrict) {
-            if (sprintreset.is("CritTap") && mc.player.isSprinting()) return false;
-            return fallingCrit || needSpace;
+            if (fallingCrit || needSpace) {
+                if (sprintreset.is("CritTap") && mc.player.isSprinting()) {
+                    mc.player.setSprinting(false);
+                }
+                return true;
+            }
+            return false;
         }
         return true;
     }

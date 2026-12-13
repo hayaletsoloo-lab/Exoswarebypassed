@@ -326,7 +326,7 @@ public class AttackAura extends Function {
             return;
         }
 
-        if (mode.is("AimDrift")) {
+                if (mode.is("AimDrift")) {
             aimDrift.setTarget(t);
             boolean isSwinging = canAttackNow && passRay && noPotion;
 
@@ -343,19 +343,20 @@ public class AttackAura extends Function {
             float yawDiff = Math.abs(MathHelper.wrapDegrees(targetYaw - currYaw));
             float pitchDiff = Math.abs(targetPitch - currPitch);
 
-            float maxPitchClamp = correction.get() && correctionType.is("Focus") ? 30.0f : 42.0f;
+            float maxPitchClamp = correction.get() && correctionType.is("Focus") ? 35.0f : 45.0f;
             targetPitch = MathHelper.clamp(targetPitch, -maxPitchClamp, maxPitchClamp);
 
-            float dynamicYawSpeed = MathHelper.clamp(yawDiff * 0.35f + 4.5f, 5.0f, 18.0f);
-            float dynamicPitchSpeed = MathHelper.clamp(pitchDiff * 0.25f + 1.2f, 1.2f, 4.5f);
+            float dynamicYawSpeed = MathHelper.clamp(yawDiff * 0.55f + 8.0f, 10.0f, 34.0f);
+            float dynamicPitchSpeed = MathHelper.clamp(pitchDiff * 0.40f + 2.5f, 2.5f, 9.0f);
 
-            Manager.ROTATION.setSmooth(targetYaw, targetPitch, 0.95f, dynamicYawSpeed, dynamicPitchSpeed, true);
+            Manager.ROTATION.setSmooth(targetYaw, targetPitch, 1.05f, dynamicYawSpeed, dynamicPitchSpeed, true);
 
             if (isSwinging) {
                 attackTarget(mc.player);
             }
             return;
-        }
+                }
+        
 
         if (mode.is("KoopinAc") || mode.is("1.8.8")) {
             koopinVector(t, true);

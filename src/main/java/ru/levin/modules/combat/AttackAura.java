@@ -453,10 +453,17 @@ public class AttackAura extends Function {
             }
             return;
         }
+
+        if (canAttackNow && passRay && noPotion) {
+            attackTarget(mc.player);
+        }
+        setRotation(t, true);
+    }
+
     private float pitchStep(float diff, float limit) {
         return MathHelper.clamp(diff, -limit, limit);
     }
-
+        
     private void snapTo(LivingEntity entity) {
         Vec3d tp = predictPos(entity);
         double dx = tp.x - mc.player.getX();

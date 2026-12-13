@@ -243,7 +243,7 @@ public class AttackAura extends Function {
             motion.setPitch(Manager.ROTATION.getPitch());
         }
     }
-        @Override
+    @Override
     protected void onEnable() {
         super.onEnable();
     }
@@ -322,8 +322,8 @@ public class AttackAura extends Function {
 
         if (handleElytraRotation(t)) {
             ElytraTarget ely = Manager.FUNCTION_MANAGER.elytraTarget;
-            boolean ghostSafe = ely.isHitSafe(t);
-            if (canAttackNow && passRay && noPotion && ghostSafe) attackTarget(mc.player);
+            boolean elytraOk = (ely == null || !ely.state) || ely.allowPredictHit(t, distance.get().doubleValue());
+            if (canAttackNow && passRay && noPotion && elytraOk) attackTarget(mc.player);
             return;
         }
 
@@ -454,8 +454,7 @@ public class AttackAura extends Function {
         }
         setRotation(t, true);
     }
-
-    private float pitchStep(float diff, float limit) {
+        private float pitchStep(float diff, float limit) {
         return MathHelper.clamp(diff, -limit, limit);
     }
 
@@ -629,12 +628,7 @@ public class AttackAura extends Function {
 
     private boolean handleElytraRotation(LivingEntity t) {
         ElytraTarget ely = Manager.FUNCTION_MANAGER.elytraTarget;
-        if (ely.state && mc.player.isGliding()) {
-            if (ely.mode.is("Legit") || ely.mode.is("TuxKopter")) ely.overtakingElytra(t, false);
-            else ely.targetDefault(t, false);
-            return true;
-        }
-        return false;
+        return ely != null && ely.state && mc.player.isGliding();
     }
 
     public void attackTarget(PlayerEntity player) {
@@ -681,9 +675,8 @@ public class AttackAura extends Function {
         mc.player.swingHand(MAIN_HAND);
 
         ElytraTarget elytraTarget = Manager.FUNCTION_MANAGER.elytraTarget;
-        if (elytraTarget.mode.is("Legit") || elytraTarget.mode.is("TuxKopter")) {
-            elytraTarget.trueFireWork = true;
-            if (elytraTarget.prefer.get()) elytraTarget.nextPhase(target);
+        if (elytraTarget != null && elytraTarget.state) {
+            elytraTarget.notifyAttackPerformed();
         }
 
         if (sprintreset.is("Rage") && sprintStop && canStartSprint) {
@@ -719,7 +712,7 @@ public class AttackAura extends Function {
                 || (mc.player.isInFluid() && !mc.options.jumpKey.isPressed())
                 || MoveUtil.isInWeb();
 
-                boolean fallingCrit = !mc.player.isOnGround() && mc.player.fallDistance > 0.0f;
+        boolean fallingCrit = !mc.player.isOnGround() && mc.player.fallDistance > 0.0f;
         boolean needSpace = onlySpaceCritical.get()
                 && mc.player.isOnGround()
                 && mc.options.jumpKey.isPressed();

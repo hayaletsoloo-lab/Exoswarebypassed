@@ -247,7 +247,8 @@ public class AttackAura extends Function {
         cpsLimit = System.currentTimeMillis();
         super.onDisable();
     }
-        private boolean isValidTarget(LivingEntity entity) {
+
+    private boolean isValidTarget(LivingEntity entity) {
         if (entity == null || entity.isDead() || !entity.isAlive() || entity == mc.player) return false;
 
         double dist = AuraUtil.getDistance(entity);
@@ -293,62 +294,86 @@ public class AttackAura extends Function {
         }
         return list.get(0);
     }
-
-    private void handleAttackAndRotation(LivingEntity t) {
+        private void handleAttackAndRotation(LivingEntity t) {
         float currYaw = Manager.ROTATION.getYaw();
         float currPitch = Manager.ROTATION.getPitch();
 
         boolean canAttackNow = shouldAttack(t);
-        boolean passRay = !raycast.get() || RayTraceUtil.getMouseOver(t, currYaw, currPitch, distance.get().floatValue()) == t;
         boolean noPotion = !Manager.FUNCTION_MANAGER.autoPotion.isActivePotion;
 
         if (handleElytraRotation(t)) {
             ElytraTarget ely = Manager.FUNCTION_MANAGER.elytraTarget;
             boolean elytraOk = (ely == null || !ely.state) || ely.allowPredictHit(t, distance.get().doubleValue());
-            if (canAttackNow && passRay && noPotion && elytraOk) attackTarget(mc.player);
+            boolean rayOkElytra = !raycast.get() || RayTraceUtil.getMouseOver(t, currYaw, currPitch, distance.get().floatValue()) == t;
+            if (canAttackNow && rayOkElytra && noPotion && elytraOk) {
+                attackTarget(mc.player);
+                lastHitMs = System.currentTimeMillis();
+            }
             return;
         }
 
         aimDrift.setTarget(t);
 
-        boolean attackWindow = canAttackNow && canAttack() && noPotion;
-        boolean inSnapWindow = (mode.is("Snap") || mode.is("FunTime snap"))
-                && (System.currentTimeMillis() - lastHitMs < (long) snapSpeed.get().floatValue());
-        boolean isSwinging = attackWindow || inSnapWindow;
+        long now = System.currentTimeMillis();
+        long postHitWindowMs = Math.max(80L, (long) snapSpeed.get().floatValue());
+        boolean inPostHitLeftWindow = (now - lastHitMs) < postHitWindowMs;
+        boolean readyToHit = canAttackNow && canAttack() && noPotion;
 
-        float[] angles = aimDrift.getAimAngles(mc.player.getEyePos(), t, isSwinging);
-        float targetYaw = angles[0];
-        float targetPitch = angles[1];
+        double dxToTarget = t.getX() - mc.player.getX();
+        double dzToTarget = t.getZ() - mc.player.getZ();
+        double horizLen = Math.max(0.0001, Math.hypot(dxToTarget, dzToTarget));
+        double dirX = dxToTarget / horizLen;
+        double dirZ = dzToTarget / horizLen;
 
-        if (mode.is("FunTime snap") && !isSwinging) {
-            long now = System.currentTimeMillis();
-            float sideSign = ((now / 450L) % 2L == 0L) ? 1.0f : -1.0f;
-            float directYaw = (float) Math.toDegrees(Math.atan2(t.getZ() - mc.player.getZ(), t.getX() - mc.player.getX())) - 90.0f;
-            float sideOffset = 78.0f + (float) Math.sin(now * 0.005) * 4.0f;
-            targetYaw = directYaw + sideSign * sideOffset;
-            targetPitch = MathHelper.clamp(targetPitch * 0.70f + (float) Math.cos(now * 0.004) * 3.0f, -38f, 38f);
+        double rightX = -dirZ;
+        double rightZ = dirX;
+        float sideOffsetBlocks = 0.10f;
+
+        Vec3d eyePos = mc.player.getEyePos();
+        Vec3d aimPoint;
+
+        boolean wantTargetSnap = readyToHit && !inPostHitLeftWindow;
+
+        if (wantTargetSnap) {
+            aimPoint = aimDrift.getDriftPosition(t, true);
+        } else if (inPostHitLeftWindow) {
+            Vec3d basePos = aimDrift.getDriftPosition(t, false);
+            aimPoint = new Vec3d(basePos.x - rightX * sideOffsetBlocks, basePos.y, basePos.z - rightZ * sideOffsetBlocks);
+        } else {
+            Vec3d basePos = aimDrift.getDriftPosition(t, false);
+            aimPoint = new Vec3d(basePos.x + rightX * sideOffsetBlocks, basePos.y, basePos.z + rightZ * sideOffsetBlocks);
         }
 
-        float yawDiff = Math.abs(MathHelper.wrapDegrees(targetYaw - currYaw));
-        float pitchDiff = Math.abs(targetPitch - currPitch);
+        double aimDx = aimPoint.x - eyePos.x;
+        double aimDy = aimPoint.y - eyePos.y;
+        double aimDz = aimPoint.z - eyePos.z;
+        double aimHDist = Math.max(0.05, Math.hypot(aimDx, aimDz));
+
+        float targetYaw = (float) Math.toDegrees(Math.atan2(aimDz, aimDx)) - 90.0f;
+        float targetPitch = MathHelper.clamp((float) -Math.toDegrees(Math.atan2(aimDy, aimHDist)), -89.9f, 89.9f);
 
         float maxPitchClamp = correction.get() && correctionType.is("Focus") ? 36.0f : 46.0f;
         targetPitch = MathHelper.clamp(targetPitch, -maxPitchClamp, maxPitchClamp);
 
-        float yawSpeed = isSwinging
-                ? MathHelper.clamp(yawDiff * 0.60f + 13.0f, 17.0f, 56.0f)
-                : MathHelper.clamp(yawDiff * 0.25f + 4.0f, 5.0f, 18.0f);
-        float pitchSpeed = isSwinging
-                ? MathHelper.clamp(pitchDiff * 0.38f + 2.5f, 3.0f, 15.0f)
-                : MathHelper.clamp(pitchDiff * 0.20f + 1.2f, 1.5f, 6.5f);
+        float yawDiff = Math.abs(MathHelper.wrapDegrees(targetYaw - currYaw));
+        float pitchDiff = Math.abs(targetPitch - currPitch);
 
-        Manager.ROTATION.setSmooth(targetYaw, targetPitch, isSwinging ? 1.0f : 0.85f, yawSpeed, pitchSpeed, true);
+        float yawSpeed = wantTargetSnap
+                ? MathHelper.clamp(yawDiff * 0.65f + 14.0f, 18.0f, 60.0f)
+                : MathHelper.clamp(yawDiff * 0.35f + 6.0f, 8.0f, 32.0f);
+        float pitchSpeed = wantTargetSnap
+                ? MathHelper.clamp(pitchDiff * 0.42f + 2.5f, 3.5f, 16.0f)
+                : MathHelper.clamp(pitchDiff * 0.25f + 1.5f, 2.0f, 8.0f);
 
-        boolean rayOk = !raycast.get()
-                || passRay
-                || RayTraceUtil.getMouseOver(t, Manager.ROTATION.getYaw(), Manager.ROTATION.getPitch(), distance.get().floatValue()) == t;
+        Manager.ROTATION.setSmooth(targetYaw, targetPitch, 1.0f, yawSpeed, pitchSpeed, true);
 
-        if (attackWindow && rayOk) {
+        float updatedYaw = Manager.ROTATION.getYaw();
+        float updatedPitch = Manager.ROTATION.getPitch();
+
+        boolean rayHitTarget = !raycast.get()
+                || RayTraceUtil.getMouseOver(t, updatedYaw, updatedPitch, distance.get().floatValue()) == t;
+
+        if (readyToHit && rayHitTarget) {
             attackTarget(mc.player);
             lastHitMs = System.currentTimeMillis();
         }
@@ -373,7 +398,8 @@ public class AttackAura extends Function {
         mc.player.setPitch(savedPitch);
         lookActive = false;
     }
-        private boolean handleElytraRotation(LivingEntity t) {
+
+    private boolean handleElytraRotation(LivingEntity t) {
         ElytraTarget ely = Manager.FUNCTION_MANAGER.elytraTarget;
         return ely != null && ely.state && mc.player.isGliding();
     }

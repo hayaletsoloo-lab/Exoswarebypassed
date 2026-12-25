@@ -136,8 +136,7 @@ public class AttackAura extends Function {
                 raycast
         );
     }
-
-    @Override
+        @Override
     public void onEvent(Event event) {
         ClientPlayerEntity player = mc.player;
         if (player == null || player.isDead()) {
@@ -273,7 +272,8 @@ public class AttackAura extends Function {
             if (e instanceof LivingEntity le && isValidTarget(le)) list.add(le);
         }
         if (list.isEmpty()) return null;
-                   switch (sort.get()) {
+
+        switch (sort.get()) {
             case "По здоровью":
                 list.sort(Comparator.comparing(LivingEntity::getHealth));
                 break;
@@ -346,8 +346,7 @@ public class AttackAura extends Function {
             lastHitMs = System.currentTimeMillis();
         }
     }
-
-    private void applyClientLook() {
+        private void applyClientLook() {
         if (!clientLook.get() || mc.player == null) return;
         savedYaw = mc.player.getYaw();
         savedPitch = mc.player.getPitch();

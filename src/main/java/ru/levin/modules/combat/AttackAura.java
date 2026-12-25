@@ -309,23 +309,34 @@ public class AttackAura extends Function {
     }
 
     private float nextSideOffset() {
-        // ~140 cm (1.40 blok) civarı hafif değişken yan ofset
         return 1.35f + random.nextFloat() * 0.10f;
     }
 
     private Vec3d pickHitboxPoint(LivingEntity entity) {
         Box box = entity.getBoundingBox();
-        double minX = MathHelper.lerp(0.25, box.minX, box.maxX);
-        double maxX = MathHelper.lerp(0.75, box.minX, box.maxX);
+        double minX = MathHelper.lerp(0.20, box.minX, box.maxX);
+        double maxX = MathHelper.lerp(0.80, box.minX, box.maxX);
         double minY = MathHelper.lerp(0.25, box.minY, box.maxY);
-        double maxY = MathHelper.lerp(0.75, box.minY, box.maxY);
-        double minZ = MathHelper.lerp(0.25, box.minZ, box.maxZ);
-        double maxZ = MathHelper.lerp(0.75, box.minZ, box.maxZ);
+        double maxY = MathHelper.lerp(0.80, box.minY, box.maxY);
+        double minZ = MathHelper.lerp(0.20, box.minZ, box.maxZ);
+        double maxZ = MathHelper.lerp(0.80, box.minZ, box.maxZ);
 
         double px = MathHelper.lerp(random.nextDouble(), minX, maxX);
         double py = MathHelper.lerp(random.nextDouble(), minY, maxY);
         double pz = MathHelper.lerp(random.nextDouble(), minZ, maxZ);
         return new Vec3d(px, py, pz);
+    }
+
+    private Vec3d clampInsideHitbox(LivingEntity entity, Vec3d point) {
+        Box box = entity.getBoundingBox();
+        double padX = Math.min(0.03, (box.maxX - box.minX) * 0.1);
+        double padY = Math.min(0.03, (box.maxY - box.minY) * 0.05);
+        double padZ = Math.min(0.03, (box.maxZ - box.minZ) * 0.1);
+        return new Vec3d(
+                MathHelper.clamp(point.x, box.minX + padX, box.maxX - padX),
+                MathHelper.clamp(point.y, box.minY + padY, box.maxY - padY),
+                MathHelper.clamp(point.z, box.minZ + padZ, box.maxZ - padZ)
+        );
     }
 
     private void handleAttackAndRotation(LivingEntity t) {
@@ -456,13 +467,9 @@ public class AttackAura extends Function {
         Vec3d aimPoint;
 
         if (wantTargetSnap) {
-            Vec3d driftPos = aimDrift.getDriftPosition(t, true);
-            Vec3d boxPt = currentHitboxPoint != null ? currentHitboxPoint : t.getBoundingBox().getCenter();
-            aimPoint = new Vec3d(
-                    MathHelper.lerp(0.45, driftPos.x, boxPt.x),
-                    MathHelper.lerp(0.45, driftPos.y, boxPt.y),
-                    MathHelper.lerp(0.45, driftPos.z, boxPt.z)
-            );
+            Vec3d rawPt = currentHitboxPoint != null ? currentHitboxPoint : pickHitboxPoint(t);
+            currentHitboxPoint = clampInsideHitbox(t, rawPt);
+            aimPoint = currentHitboxPoint;
         } else {
             Vec3d basePos = aimDrift.getDriftPosition(t, false);
             aimPoint = new Vec3d(
@@ -478,21 +485,21 @@ public class AttackAura extends Function {
         double aimHDist = Math.max(0.05, Math.hypot(aimDx, aimDz));
 
         float targetYaw = (float) Math.toDegrees(Math.atan2(aimDz, aimDx)) - 90.0f;
-        float targetPitch = MathHelper.clamp((float) -Math.toDegrees(Math.atan2(aimDy, aimHDist)), -89.9f, 89.9f);
+        float rawTargetPitch = MathHelper.clamp((float) -Math.toDegrees(Math.atan2(aimDy, aimHDist)), -89.9f, 89.9f);
 
         float maxPitchClamp = correction.get() && correctionType.is("Focus") ? 36.0f : 46.0f;
-        targetPitch = MathHelper.clamp(targetPitch, -maxPitchClamp, maxPitchClamp);
+        float targetPitch = MathHelper.clamp(rawTargetPitch, -maxPitchClamp, maxPitchClamp);
 
         float yawDiff = Math.abs(MathHelper.wrapDegrees(targetYaw - currYaw));
         float pitchDiff = Math.abs(targetPitch - currPitch);
 
-        // Çok sert snap yerine daha yumuşak ve dengeli dönüş hızı
         float yawSpeed = wantTargetSnap
-                ? MathHelper.clamp(yawDiff * 0.36f + 7.5f, 10.0f, 32.0f)
+                ? MathHelper.clamp(yawDiff * 0.90f + 22.0f, 40.0f, 125.0f)
                 : MathHelper.clamp(yawDiff * 0.22f + 4.0f, 5.5f, 20.0f);
+
         float pitchSpeed = wantTargetSnap
-                ? MathHelper.clamp(pitchDiff * 0.26f + 1.5f, 2.2f, 9.5f)
-                : MathHelper.clamp(pitchDiff * 0.18f + 1.0f, 1.5f, 5.5f);
+                ? MathHelper.clamp(pitchDiff * 0.15f + 2.5f, 2.5f, 4.0f)
+                : MathHelper.clamp(pitchDiff * 0.12f + 2.5f, 2.5f, 3.5f);
 
         Manager.ROTATION.setSmooth(targetYaw, targetPitch, 1.0f, yawSpeed, pitchSpeed, true);
 

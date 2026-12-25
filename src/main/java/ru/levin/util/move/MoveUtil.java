@@ -55,15 +55,17 @@ public class MoveUtil implements IMinecraft {
             mc.player.setVelocity(x, mc.player.getVelocity().y, z);
         }
     }
-    public static void fixMovement(final EventKeyBoard event, float yaw) {
+
+            public static void fixFocusMovement(final EventKeyBoard event, float targetYaw) {
         final float forward = event.getMovementForward();
         final float strafe = event.getMovementStrafe();
 
-        final double angle = MathHelper.wrapDegrees(Math.toDegrees(MoveUtil.direction(mc.player.isGliding() ? yaw : mc.player.getYaw(), forward, strafe)));
-
-        if (forward == 0 && strafe == 0) {
+        if (forward == 0 && strafe == 0 || mc.player == null) {
             return;
         }
+
+        float referenceYaw = mc.player.isGliding() ? targetYaw : mc.player.getYaw();
+        final double angle = MathHelper.wrapDegrees(Math.toDegrees(MoveUtil.direction(referenceYaw, forward, strafe)));
 
         float closestForward = 0, closestStrafe = 0, closestDifference = Float.MAX_VALUE;
 
@@ -71,8 +73,8 @@ public class MoveUtil implements IMinecraft {
             for (float predictedStrafe = -1F; predictedStrafe <= 1F; predictedStrafe += 1F) {
                 if (predictedStrafe == 0 && predictedForward == 0) continue;
 
-                final double predictedAngle = MathHelper.wrapDegrees(Math.toDegrees(MoveUtil.direction(yaw, predictedForward, predictedStrafe)));
-                final double difference = Math.abs(angle - predictedAngle);
+                final double predictedAngle = MathHelper.wrapDegrees(Math.toDegrees(MoveUtil.direction(targetYaw, predictedForward, predictedStrafe)));
+                final double difference = Math.abs(MathHelper.wrapDegrees(angle - predictedAngle));
 
                 if (difference < closestDifference) {
                     closestDifference = (float) difference;
@@ -84,7 +86,8 @@ public class MoveUtil implements IMinecraft {
 
         event.setMovementForward(closestForward);
         event.setMovementStrafe(closestStrafe);
-    }
+            }
+    
 
     public static double direction(float rotationYaw, final double moveForward, final double moveStrafing) {
         if (moveForward < 0F) rotationYaw += 180F;

@@ -429,7 +429,7 @@ public class AttackAura extends Function {
         }
     }
 
-    private void handleFunTimeSnapRotation(LivingEntity t, float currYaw, float currPitch, boolean canAttackNow, boolean noPotion) {
+        private void handleFunTimeSnapRotation(LivingEntity t, float currYaw, float currPitch, boolean canAttackNow, boolean noPotion) {
         if (trackedSideTarget != t) {
             trackedSideTarget = t;
             sideSign = random.nextBoolean() ? 1 : -1;
@@ -441,7 +441,7 @@ public class AttackAura extends Function {
         aimDrift.setTarget(t);
 
         long now = System.currentTimeMillis();
-        long postHitWindowMs = Math.max(120L, (long) snapSpeed.get().floatValue());
+        long postHitWindowMs = Math.max(85L, (long) (snapSpeed.get().floatValue() * 0.65f));
         boolean inPostHitCooldown = (now - lastHitMs) < postHitWindowMs;
         boolean readyToHit = canAttackNow && canAttack() && noPotion;
         boolean wantTargetSnap = readyToHit && !inPostHitCooldown;
@@ -467,8 +467,15 @@ public class AttackAura extends Function {
         Vec3d aimPoint;
 
         if (wantTargetSnap) {
-            Vec3d rawPt = currentHitboxPoint != null ? currentHitboxPoint : pickHitboxPoint(t);
-            currentHitboxPoint = clampInsideHitbox(t, rawPt);
+            Box box = t.getBoundingBox();
+            Vec3d basePt = currentHitboxPoint != null ? currentHitboxPoint : box.getCenter();
+            // Hedef hareket ettikçe hitbox içi noktayı güncel boundingBox içine kaydır
+            Vec3d shiftedPt = new Vec3d(
+                    basePt.x + (t.getX() - t.prevX),
+                    basePt.y + (t.getY() - t.prevY),
+                    basePt.z + (t.getZ() - t.prevZ)
+            );
+            currentHitboxPoint = clampInsideHitbox(t, shiftedPt);
             aimPoint = currentHitboxPoint;
         } else {
             Vec3d basePos = aimDrift.getDriftPosition(t, false);
@@ -493,27 +500,32 @@ public class AttackAura extends Function {
         float yawDiff = Math.abs(MathHelper.wrapDegrees(targetYaw - currYaw));
         float pitchDiff = Math.abs(targetPitch - currPitch);
 
+        // Snap dönüşünü hızlandır; yan bakışı daha akıcı tut
         float yawSpeed = wantTargetSnap
-                ? MathHelper.clamp(yawDiff * 0.90f + 22.0f, 40.0f, 125.0f)
-                : MathHelper.clamp(yawDiff * 0.22f + 4.0f, 5.5f, 20.0f);
+                ? MathHelper.clamp(yawDiff * 1.15f + 35.0f, 65.0f, 180.0f)
+                : MathHelper.clamp(yawDiff * 0.35f + 8.0f, 12.0f, 36.0f);
 
+        // Pitch yine 2.5 - 4.0 aralığında hafif ve kontrollü
         float pitchSpeed = wantTargetSnap
-                ? MathHelper.clamp(pitchDiff * 0.15f + 2.5f, 2.5f, 4.0f)
-                : MathHelper.clamp(pitchDiff * 0.12f + 2.5f, 2.5f, 3.5f);
+                ? MathHelper.clamp(pitchDiff * 0.18f + 2.5f, 2.5f, 4.0f)
+                : MathHelper.clamp(pitchDiff * 0.14f + 2.5f, 2.5f, 3.8f);
 
         Manager.ROTATION.setSmooth(targetYaw, targetPitch, 1.0f, yawSpeed, pitchSpeed, true);
 
         float updatedYaw = Manager.ROTATION.getYaw();
         float updatedPitch = Manager.ROTATION.getPitch();
 
+        float remainingYaw = Math.abs(MathHelper.wrapDegrees(targetYaw - updatedYaw));
+        boolean yawAlignedForHit = !wantTargetSnap || remainingYaw <= 14.0f;
         boolean rayHitTarget = !raycast.get()
                 || RayTraceUtil.getMouseOver(t, updatedYaw, updatedPitch, distance.get().floatValue()) == t;
 
-        if (readyToHit && rayHitTarget) {
+        if (readyToHit && yawAlignedForHit && rayHitTarget) {
             attackTarget(mc.player);
             lastHitMs = System.currentTimeMillis();
-        }
-    }
+         }
+     }
+    
         private void applyClientLook() {
         if (!clientLook.get() || mc.player == null) return;
         savedYaw = mc.player.getYaw();

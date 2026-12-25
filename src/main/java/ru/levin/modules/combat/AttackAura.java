@@ -15,6 +15,7 @@ import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
 import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.Hand;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import ru.levin.events.Event;
@@ -112,8 +113,13 @@ public class AttackAura extends Function {
     private boolean slowDown = false;
     private double lastTargetDist = 0.0;
 
-    private final AimDrift aimDrift = new AimDrift();
+    private LivingEntity trackedSideTarget = null;
+    private int sideSign = 1;
+    private float currentSideOffset = 0.39f;
+    private boolean wasAttackWindow = false;
+    private Vec3d currentHitboxPoint = null;
 
+    private final AimDrift aimDrift = new AimDrift();
     private final Random random = new Random();
 
     public AttackAura() {
@@ -136,7 +142,8 @@ public class AttackAura extends Function {
                 raycast
         );
     }
-        @Override
+
+    @Override
     public void onEvent(Event event) {
         ClientPlayerEntity player = mc.player;
         if (player == null || player.isDead()) {
@@ -202,6 +209,9 @@ public class AttackAura extends Function {
             }
 
             if (target == null) {
+                trackedSideTarget = null;
+                currentHitboxPoint = null;
+                wasAttackWindow = false;
                 slowDown = false;
                 lastTargetDist = 0.0;
                 Manager.ROTATION.set(player.getYaw(), player.getPitch());
@@ -230,8 +240,7 @@ public class AttackAura extends Function {
             motion.setPitch(Manager.ROTATION.getPitch());
         }
     }
-
-    @Override
+        @Override
     protected void onEnable() {
         super.onEnable();
     }
@@ -244,6 +253,9 @@ public class AttackAura extends Function {
         }
 
         target = null;
+        trackedSideTarget = null;
+        currentHitboxPoint = null;
+        wasAttackWindow = false;
         cpsLimit = System.currentTimeMillis();
         super.onDisable();
     }
@@ -294,7 +306,27 @@ public class AttackAura extends Function {
         }
         return list.get(0);
     }
-        private void handleAttackAndRotation(LivingEntity t) {
+
+    private float nextSideOffset() {
+        return 0.36f + random.nextFloat() * (0.43f - 0.36f);
+    }
+
+    private Vec3d pickHitboxPoint(LivingEntity entity) {
+        Box box = entity.getBoundingBox();
+        double minX = MathHelper.lerp(0.25, box.minX, box.maxX);
+        double maxX = MathHelper.lerp(0.75, box.minX, box.maxX);
+        double minY = MathHelper.lerp(0.25, box.minY, box.maxY);
+        double maxY = MathHelper.lerp(0.75, box.minY, box.maxY);
+        double minZ = MathHelper.lerp(0.25, box.minZ, box.maxZ);
+        double maxZ = MathHelper.lerp(0.75, box.minZ, box.maxZ);
+
+        double px = MathHelper.lerp(random.nextDouble(), minX, maxX);
+        double py = MathHelper.lerp(random.nextDouble(), minY, maxY);
+        double pz = MathHelper.lerp(random.nextDouble(), minZ, maxZ);
+        return new Vec3d(px, py, pz);
+    }
+
+    private void handleAttackAndRotation(LivingEntity t) {
         float currYaw = Manager.ROTATION.getYaw();
         float currPitch = Manager.ROTATION.getPitch();
 
@@ -309,6 +341,11 @@ public class AttackAura extends Function {
                 attackTarget(mc.player);
                 lastHitMs = System.currentTimeMillis();
             }
+            return;
+        }
+
+        if (mode.is("FunTime snap")) {
+            handleFunTimeSnapRotation(t, currYaw, currPitch, canAttackNow, noPotion);
             return;
         }
 
@@ -379,7 +416,95 @@ public class AttackAura extends Function {
         }
     }
 
-    private void applyClientLook() {
+    private void handleFunTimeSnapRotation(LivingEntity t, float currYaw, float currPitch, boolean canAttackNow, boolean noPotion) {
+        if (trackedSideTarget != t) {
+            trackedSideTarget = t;
+            sideSign = random.nextBoolean() ? 1 : -1;
+            currentSideOffset = nextSideOffset();
+            wasAttackWindow = false;
+            currentHitboxPoint = pickHitboxPoint(t);
+        }
+
+        aimDrift.setTarget(t);
+
+        long now = System.currentTimeMillis();
+        long postHitWindowMs = Math.max(80L, (long) snapSpeed.get().floatValue());
+        boolean inPostHitCooldown = (now - lastHitMs) < postHitWindowMs;
+        boolean readyToHit = canAttackNow && canAttack() && noPotion;
+        boolean wantTargetSnap = readyToHit && !inPostHitCooldown;
+
+        if (wantTargetSnap && !wasAttackWindow) {
+            currentHitboxPoint = pickHitboxPoint(t);
+        } else if (!wantTargetSnap && wasAttackWindow) {
+            sideSign = -sideSign;
+            currentSideOffset = nextSideOffset();
+        }
+        wasAttackWindow = wantTargetSnap;
+
+        double dxToTarget = t.getX() - mc.player.getX();
+        double dzToTarget = t.getZ() - mc.player.getZ();
+        double horizLen = Math.max(0.0001, Math.hypot(dxToTarget, dzToTarget));
+        double dirX = dxToTarget / horizLen;
+        double dirZ = dzToTarget / horizLen;
+
+        double rightX = -dirZ;
+        double rightZ = dirX;
+
+        Vec3d eyePos = mc.player.getEyePos();
+        Vec3d aimPoint;
+
+        if (wantTargetSnap) {
+            Vec3d driftPos = aimDrift.getDriftPosition(t, true);
+            Vec3d boxPt = currentHitboxPoint != null ? currentHitboxPoint : t.getBoundingBox().getCenter();
+            aimPoint = new Vec3d(
+                    MathHelper.lerp(0.55, driftPos.x, boxPt.x),
+                    MathHelper.lerp(0.55, driftPos.y, boxPt.y),
+                    MathHelper.lerp(0.55, driftPos.z, boxPt.z)
+            );
+        } else {
+            Vec3d basePos = aimDrift.getDriftPosition(t, false);
+            aimPoint = new Vec3d(
+                    basePos.x + rightX * sideSign * currentSideOffset,
+                    basePos.y,
+                    basePos.z + rightZ * sideSign * currentSideOffset
+            );
+        }
+
+        double aimDx = aimPoint.x - eyePos.x;
+        double aimDy = aimPoint.y - eyePos.y;
+        double aimDz = aimPoint.z - eyePos.z;
+        double aimHDist = Math.max(0.05, Math.hypot(aimDx, aimDz));
+
+        float targetYaw = (float) Math.toDegrees(Math.atan2(aimDz, aimDx)) - 90.0f;
+        float targetPitch = MathHelper.clamp((float) -Math.toDegrees(Math.atan2(aimDy, aimHDist)), -89.9f, 89.9f);
+
+        float maxPitchClamp = correction.get() && correctionType.is("Focus") ? 36.0f : 46.0f;
+        targetPitch = MathHelper.clamp(targetPitch, -maxPitchClamp, maxPitchClamp);
+
+        float yawDiff = Math.abs(MathHelper.wrapDegrees(targetYaw - currYaw));
+        float pitchDiff = Math.abs(targetPitch - currPitch);
+
+        float yawSpeed = wantTargetSnap
+                ? MathHelper.clamp(yawDiff * 0.58f + 12.0f, 16.0f, 52.0f)
+                : MathHelper.clamp(yawDiff * 0.28f + 5.0f, 7.0f, 26.0f);
+        float pitchSpeed = wantTargetSnap
+                ? MathHelper.clamp(pitchDiff * 0.36f + 2.0f, 3.0f, 14.0f)
+                : MathHelper.clamp(pitchDiff * 0.22f + 1.2f, 1.8f, 7.0f);
+
+        Manager.ROTATION.setSmooth(targetYaw, targetPitch, 1.0f, yawSpeed, pitchSpeed, true);
+
+        float updatedYaw = Manager.ROTATION.getYaw();
+        float updatedPitch = Manager.ROTATION.getPitch();
+
+        boolean rayHitTarget = !raycast.get()
+                || RayTraceUtil.getMouseOver(t, updatedYaw, updatedPitch, distance.get().floatValue()) == t;
+
+        if (readyToHit && rayHitTarget) {
+            attackTarget(mc.player);
+            lastHitMs = System.currentTimeMillis();
+        }
+    }
+        private void applyClientLook() {
         if (!clientLook.get() || mc.player == null) return;
         savedYaw = mc.player.getYaw();
         savedPitch = mc.player.getPitch();

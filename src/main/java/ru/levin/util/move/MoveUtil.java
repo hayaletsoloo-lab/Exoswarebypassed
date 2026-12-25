@@ -100,9 +100,8 @@ public class MoveUtil implements IMinecraft {
             return;
         }
 
-        float referenceYaw = mc.player.isGliding() ? targetYaw : mc.player.getYaw();
-        final double angle = MathHelper.wrapDegrees(
-                Math.toDegrees(MoveUtil.direction(referenceYaw, forward, strafe))
+        final double desiredAngle = MathHelper.wrapDegrees(
+                Math.toDegrees(MoveUtil.direction(targetYaw, forward, strafe))
         );
 
         float closestForward = 0, closestStrafe = 0, closestDifference = Float.MAX_VALUE;
@@ -114,7 +113,7 @@ public class MoveUtil implements IMinecraft {
                 final double predictedAngle = MathHelper.wrapDegrees(
                         Math.toDegrees(MoveUtil.direction(targetYaw, predictedForward, predictedStrafe))
                 );
-                final double difference = Math.abs(MathHelper.wrapDegrees(angle - predictedAngle));
+                final double difference = Math.abs(MathHelper.wrapDegrees(desiredAngle - predictedAngle));
 
                 if (difference < closestDifference) {
                     closestDifference = (float) difference;

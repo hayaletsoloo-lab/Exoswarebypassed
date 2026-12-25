@@ -56,11 +56,11 @@ public class MoveUtil implements IMinecraft {
         }
     }
 
-            public static void fixFocusMovement(final EventKeyBoard event, float targetYaw) {
+                public static void fixFocusMovement(final EventKeyBoard event, float targetYaw) {
         final float forward = event.getMovementForward();
         final float strafe = event.getMovementStrafe();
 
-        if (forward == 0 && strafe == 0 || mc.player == null) {
+        if ((forward == 0 && strafe == 0) || mc.player == null) {
             return;
         }
 
@@ -86,7 +86,8 @@ public class MoveUtil implements IMinecraft {
 
         event.setMovementForward(closestForward);
         event.setMovementStrafe(closestStrafe);
-            }
+                }
+    
     
 
     public static double direction(float rotationYaw, final double moveForward, final double moveStrafing) {

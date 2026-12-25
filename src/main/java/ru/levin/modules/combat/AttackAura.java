@@ -115,7 +115,7 @@ public class AttackAura extends Function {
 
     private LivingEntity trackedSideTarget = null;
     private int sideSign = 1;
-    private float currentSideOffset = 0.39f;
+    private float currentSideOffset = 1.40f;
     private boolean wasAttackWindow = false;
     private Vec3d currentHitboxPoint = null;
 
@@ -179,9 +179,10 @@ public class AttackAura extends Function {
                 e.setSprint(false);
             }
 
-            if (correction.get() && target != null && correctionType.is("Focus")) {
+            LivingEntity focusTarget = (target != null && isValidTarget(target)) ? target : findTarget();
+            if (correction.get() && focusTarget != null && correctionType.is("Focus")) {
                 float yawToTarget = (float) Math.toDegrees(
-                        Math.atan2(target.getZ() - mc.player.getZ(), target.getX() - mc.player.getX())
+                        Math.atan2(focusTarget.getZ() - mc.player.getZ(), focusTarget.getX() - mc.player.getX())
                 ) - 90.0f;
                 MoveUtil.fixFocusMovement(e, yawToTarget);
             } else if (correction.get() && correctionType.is("Free")) {
@@ -308,7 +309,8 @@ public class AttackAura extends Function {
     }
 
     private float nextSideOffset() {
-        return 0.36f + random.nextFloat() * (0.43f - 0.36f);
+        // ~140 cm (1.40 blok) civarı hafif değişken yan ofset
+        return 1.35f + random.nextFloat() * 0.10f;
     }
 
     private Vec3d pickHitboxPoint(LivingEntity entity) {
@@ -428,7 +430,7 @@ public class AttackAura extends Function {
         aimDrift.setTarget(t);
 
         long now = System.currentTimeMillis();
-        long postHitWindowMs = Math.max(80L, (long) snapSpeed.get().floatValue());
+        long postHitWindowMs = Math.max(120L, (long) snapSpeed.get().floatValue());
         boolean inPostHitCooldown = (now - lastHitMs) < postHitWindowMs;
         boolean readyToHit = canAttackNow && canAttack() && noPotion;
         boolean wantTargetSnap = readyToHit && !inPostHitCooldown;
@@ -457,9 +459,9 @@ public class AttackAura extends Function {
             Vec3d driftPos = aimDrift.getDriftPosition(t, true);
             Vec3d boxPt = currentHitboxPoint != null ? currentHitboxPoint : t.getBoundingBox().getCenter();
             aimPoint = new Vec3d(
-                    MathHelper.lerp(0.55, driftPos.x, boxPt.x),
-                    MathHelper.lerp(0.55, driftPos.y, boxPt.y),
-                    MathHelper.lerp(0.55, driftPos.z, boxPt.z)
+                    MathHelper.lerp(0.45, driftPos.x, boxPt.x),
+                    MathHelper.lerp(0.45, driftPos.y, boxPt.y),
+                    MathHelper.lerp(0.45, driftPos.z, boxPt.z)
             );
         } else {
             Vec3d basePos = aimDrift.getDriftPosition(t, false);
@@ -484,12 +486,13 @@ public class AttackAura extends Function {
         float yawDiff = Math.abs(MathHelper.wrapDegrees(targetYaw - currYaw));
         float pitchDiff = Math.abs(targetPitch - currPitch);
 
+        // Çok sert snap yerine daha yumuşak ve dengeli dönüş hızı
         float yawSpeed = wantTargetSnap
-                ? MathHelper.clamp(yawDiff * 0.58f + 12.0f, 16.0f, 52.0f)
-                : MathHelper.clamp(yawDiff * 0.28f + 5.0f, 7.0f, 26.0f);
+                ? MathHelper.clamp(yawDiff * 0.36f + 7.5f, 10.0f, 32.0f)
+                : MathHelper.clamp(yawDiff * 0.22f + 4.0f, 5.5f, 20.0f);
         float pitchSpeed = wantTargetSnap
-                ? MathHelper.clamp(pitchDiff * 0.36f + 2.0f, 3.0f, 14.0f)
-                : MathHelper.clamp(pitchDiff * 0.22f + 1.2f, 1.8f, 7.0f);
+                ? MathHelper.clamp(pitchDiff * 0.26f + 1.5f, 2.2f, 9.5f)
+                : MathHelper.clamp(pitchDiff * 0.18f + 1.0f, 1.5f, 5.5f);
 
         Manager.ROTATION.setSmooth(targetYaw, targetPitch, 1.0f, yawSpeed, pitchSpeed, true);
 

@@ -171,7 +171,13 @@ public class AttackAura extends Function {
                 }
                 e.setSprint(false);
             }
-            if (correction.get() && (correctionType.is("Free") || correctionType.is("Focus"))) {
+
+            if (correction.get() && target != null && correctionType.is("Focus")) {
+                float yawToTarget = (float) Math.toDegrees(
+                        Math.atan2(target.getZ() - mc.player.getZ(), target.getX() - mc.player.getX())
+                ) - 90.0f;
+                MoveUtil.fixFocusMovement(e, yawToTarget);
+            } else if (correction.get() && correctionType.is("Free")) {
                 float fixYaw = Manager.FUNCTION_MANAGER.autoPotion.isActivePotion
                         ? Manager.ROTATION.getPitch()
                         : Manager.ROTATION.getYaw();
@@ -241,8 +247,7 @@ public class AttackAura extends Function {
         cpsLimit = System.currentTimeMillis();
         super.onDisable();
     }
-
-    private boolean isValidTarget(LivingEntity entity) {
+        private boolean isValidTarget(LivingEntity entity) {
         if (entity == null || entity.isDead() || !entity.isAlive() || entity == mc.player) return false;
 
         double dist = AuraUtil.getDistance(entity);
@@ -317,9 +322,11 @@ public class AttackAura extends Function {
 
         if (mode.is("FunTime snap") && !isSwinging) {
             long now = System.currentTimeMillis();
-            float sideSign = ((now / 360L) % 2L == 0L) ? 1.0f : -1.0f;
-            targetYaw += sideSign * 78.0f + (float) Math.sin(now * 0.007) * 6.0f;
-            targetPitch = MathHelper.clamp(targetPitch * 0.75f, -45f, 45f);
+            float sideSign = ((now / 450L) % 2L == 0L) ? 1.0f : -1.0f;
+            float directYaw = (float) Math.toDegrees(Math.atan2(t.getZ() - mc.player.getZ(), t.getX() - mc.player.getX())) - 90.0f;
+            float sideOffset = 78.0f + (float) Math.sin(now * 0.005) * 4.0f;
+            targetYaw = directYaw + sideSign * sideOffset;
+            targetPitch = MathHelper.clamp(targetPitch * 0.70f + (float) Math.cos(now * 0.004) * 3.0f, -38f, 38f);
         }
 
         float yawDiff = Math.abs(MathHelper.wrapDegrees(targetYaw - currYaw));
@@ -329,13 +336,13 @@ public class AttackAura extends Function {
         targetPitch = MathHelper.clamp(targetPitch, -maxPitchClamp, maxPitchClamp);
 
         float yawSpeed = isSwinging
-                ? MathHelper.clamp(yawDiff * 0.58f + 12.0f, 16.0f, 54.0f)
-                : MathHelper.clamp(yawDiff * 0.30f + 4.5f, 5.5f, 22.0f);
+                ? MathHelper.clamp(yawDiff * 0.60f + 13.0f, 17.0f, 56.0f)
+                : MathHelper.clamp(yawDiff * 0.25f + 4.0f, 5.0f, 18.0f);
         float pitchSpeed = isSwinging
                 ? MathHelper.clamp(pitchDiff * 0.38f + 2.5f, 3.0f, 15.0f)
-                : MathHelper.clamp(pitchDiff * 0.22f + 1.4f, 1.6f, 7.5f);
+                : MathHelper.clamp(pitchDiff * 0.20f + 1.2f, 1.5f, 6.5f);
 
-        Manager.ROTATION.setSmooth(targetYaw, targetPitch, isSwinging ? 1.0f : 0.88f, yawSpeed, pitchSpeed, true);
+        Manager.ROTATION.setSmooth(targetYaw, targetPitch, isSwinging ? 1.0f : 0.85f, yawSpeed, pitchSpeed, true);
 
         boolean rayOk = !raycast.get()
                 || passRay
@@ -346,7 +353,8 @@ public class AttackAura extends Function {
             lastHitMs = System.currentTimeMillis();
         }
     }
-        private void applyClientLook() {
+
+    private void applyClientLook() {
         if (!clientLook.get() || mc.player == null) return;
         savedYaw = mc.player.getYaw();
         savedPitch = mc.player.getPitch();
@@ -365,8 +373,7 @@ public class AttackAura extends Function {
         mc.player.setPitch(savedPitch);
         lookActive = false;
     }
-
-    private boolean handleElytraRotation(LivingEntity t) {
+        private boolean handleElytraRotation(LivingEntity t) {
         ElytraTarget ely = Manager.FUNCTION_MANAGER.elytraTarget;
         return ely != null && ely.state && mc.player.isGliding();
     }

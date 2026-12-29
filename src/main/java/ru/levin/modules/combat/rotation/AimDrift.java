@@ -9,7 +9,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public class AimDrift {
     private static final int MIN_SEGMENT = 10;
     private static final int MAX_SEGMENT = 24;
-    private static final float VERTICAL_CENTRE = 0.62f;
+    private static final float VERTICAL_CENTRE = 0.68f;
     private static final float VERTICAL_REACH = 0.14f;
     private static final float SWING_TIGHTEN = 0.30f;
     private static final float MAX_HORIZ_NORM = 0.42f;
@@ -104,6 +104,31 @@ public class AimDrift {
                 entity.getY() + (entity.getHeight() * currY),
                 entity.getZ() + (currZ * halfW)
         );
+    }
+
+    public Vec3d getAdaptiveAimPoint(LivingEntity entity, boolean isAttackWindow, boolean rearTarget) {
+        if (entity == null) return Vec3d.ZERO;
+
+        Vec3d drifted = getDriftPosition(entity, isAttackWindow);
+        ThreadLocalRandom rng = ThreadLocalRandom.current();
+
+        double horizJitter = rearTarget ? 0.035 : (isAttackWindow ? 0.012 : 0.025);
+        double vertJitter = rearTarget ? 0.025 : (isAttackWindow ? 0.010 : 0.018);
+
+        double jx = (rng.nextDouble() - 0.5) * horizJitter;
+        double jy = (rng.nextDouble() - 0.5) * vertJitter;
+        double jz = (rng.nextDouble() - 0.5) * horizJitter;
+
+        double halfW = Math.max(0.15, entity.getWidth() * 0.45);
+        double clampedX = MathHelper.clamp(drifted.x + jx, entity.getX() - halfW, entity.getX() + halfW);
+        double clampedZ = MathHelper.clamp(drifted.z + jz, entity.getZ() - halfW, entity.getZ() + halfW);
+        double clampedY = MathHelper.clamp(
+                drifted.y + jy,
+                entity.getY() + entity.getHeight() * 0.20,
+                entity.getY() + entity.getHeight() * 0.85
+        );
+
+        return new Vec3d(clampedX, clampedY, clampedZ);
     }
 
     public float[] getAimAngles(Vec3d eyePos, LivingEntity entity, boolean isSwinging) {

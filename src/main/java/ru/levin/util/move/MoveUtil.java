@@ -127,6 +127,29 @@ public class MoveUtil implements IMinecraft {
         event.setMovementStrafe(closestStrafe);
     }
 
+    public static void fixSmoothFocusMovement(final EventKeyBoard event, float currentYaw, float targetYaw, float blend) {
+        if (event == null || mc.player == null) {
+            return;
+        }
+        float clampedBlend = MathHelper.clamp(blend, 0.0f, 1.0f);
+        float delta = MathHelper.wrapDegrees(targetYaw - currentYaw);
+        float effectiveYaw = currentYaw + delta * clampedBlend;
+        fixFocusMovement(event, effectiveYaw);
+    }
+
+    public static void clampHorizontalVelocity(double maxSpeed) {
+        if (mc.player == null || maxSpeed <= 0.0) {
+            return;
+        }
+        double vx = mc.player.getVelocity().x;
+        double vz = mc.player.getVelocity().z;
+        double speed = Math.hypot(vx, vz);
+        if (speed > maxSpeed) {
+            double scale = maxSpeed / speed;
+            mc.player.setVelocity(vx * scale, mc.player.getVelocity().y, vz * scale);
+        }
+    }
+
     public static double direction(float rotationYaw, final double moveForward, final double moveStrafing) {
         if (moveForward < 0F) rotationYaw += 180F;
         float forward = 1F;

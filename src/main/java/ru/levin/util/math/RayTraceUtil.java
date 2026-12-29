@@ -28,6 +28,7 @@ public class RayTraceUtil implements IMinecraft {
     public static void markHit(Entity entity) {
         lastHitTimes.put(entity.getUuid(), System.currentTimeMillis());
     }
+
     public static float getHitProgress(Entity entity) {
         Long hitTime = lastHitTimes.get(entity.getUuid());
         if (hitTime == null) return 0f;
@@ -40,6 +41,7 @@ public class RayTraceUtil implements IMinecraft {
 
         return 1f - ((float) elapsed / EFFECT_DURATION);
     }
+
     private static Vec3d getVector(float pitch, float yaw) {
         float yawRad = (float) Math.toRadians(yaw);
         float pitchRad = (float) Math.toRadians(pitch);
@@ -50,6 +52,7 @@ public class RayTraceUtil implements IMinecraft {
                 Math.cos(yawRad) * cosPitch
         );
     }
+
     public static Entity getMouseOver(Entity target, float yaw, float pitch, double distance) {
         Entity entity = mc.getCameraEntity();
         if (entity == null || mc.world == null || target == null) {
@@ -77,6 +80,44 @@ public class RayTraceUtil implements IMinecraft {
         return null;
     }
 
+    public static boolean isLookingAtTarget(Entity target, float yaw, float pitch, double distance, double expandMargin) {
+        Entity camera = mc.getCameraEntity();
+        if (camera == null || mc.world == null || target == null) {
+            return false;
+        }
+        if (getMouseOver(target, yaw, pitch, distance) == target) {
+            return true;
+        }
+        double margin = Math.max(0.0, expandMargin);
+        if (margin <= 0.0) {
+            return false;
+        }
+        Vec3d start = camera.getEyePos();
+        Vec3d dir = getVector(pitch, yaw);
+        Vec3d end = start.add(dir.x * distance, dir.y * distance, dir.z * distance);
+        Box expandedBox = target.getBoundingBox().expand(margin);
+        Optional<Vec3d> hit = expandedBox.raycast(start, end);
+        return hit.isPresent() && start.distanceTo(hit.get()) <= distance;
+    }
+
+    public static boolean hasLineOfSight(Entity target) {
+        Entity camera = mc.getCameraEntity();
+        if (camera == null || mc.world == null || target == null) {
+            return false;
+        }
+        Vec3d start = camera.getEyePos();
+        Vec3d end = target.getBoundingBox().getCenter();
+        RaycastContext context = new RaycastContext(
+                start,
+                end,
+                RaycastContext.ShapeType.COLLIDER,
+                RaycastContext.FluidHandling.NONE,
+                camera
+        );
+        BlockHitResult result = mc.world.raycast(context);
+        return result == null || result.getType() == HitResult.Type.MISS || result.getPos().squaredDistanceTo(start) >= start.squaredDistanceTo(end) - 0.05;
+    }
+
     public static EntityHitResult rayCastEntity(double range, float yaw, float pitch, Predicate<Entity> filter) {
         Entity entity = mc.getCameraEntity();
         if (entity == null || mc.world == null) {
@@ -95,6 +136,7 @@ public class RayTraceUtil implements IMinecraft {
 
         return ProjectileUtil.raycast(entity, cameraVec, end, box, filter, range * range);
     }
+
     private static EntityHitResult rayCastEntities(Entity source, Vec3d start, Vec3d end, Box boundingBox, java.util.function.Predicate<Entity> predicate, double maxDistance) {
         World world = source.getWorld();
         double closestDistance = maxDistance;
@@ -124,6 +166,7 @@ public class RayTraceUtil implements IMinecraft {
         }
         return null;
     }
+
     public static BlockHitResult rayCast(double range, float yaw, float pitch, boolean includeFluids) {
         Entity entity = mc.getCameraEntity();
         if (entity == null || mc.world == null) {

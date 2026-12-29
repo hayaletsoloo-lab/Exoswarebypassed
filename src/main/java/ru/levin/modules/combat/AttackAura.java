@@ -34,9 +34,12 @@ import ru.levin.modules.setting.BooleanSetting;
 import ru.levin.modules.setting.ModeSetting;
 import ru.levin.modules.setting.MultiSetting;
 import ru.levin.modules.setting.SliderSetting;
+import ru.levin.util.math.MathUtil;
 import ru.levin.util.math.RayTraceUtil;
 import ru.levin.util.move.MoveUtil;
+import ru.levin.util.move.NetworkUtils;
 import ru.levin.util.player.AuraUtil;
+import ru.levin.util.player.GCDUtil;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -188,7 +191,7 @@ public class AttackAura extends Function {
                 float yawToTarget = (float) Math.toDegrees(
                         Math.atan2(focusTarget.getZ() - mc.player.getZ(), focusTarget.getX() - mc.player.getX())
                 ) - 90.0f;
-                MoveUtil.fixFocusMovement(e, yawToTarget);
+                MoveUtil.fixSmoothFocusMovement(e, Manager.ROTATION.getYaw(), yawToTarget, 0.85f);
             } else if (correction.get() && correctionType.is("Free")) {
                 float fixYaw = Manager.FUNCTION_MANAGER.autoPotion.isActivePotion
                         ? Manager.ROTATION.getPitch()
@@ -354,8 +357,8 @@ public class AttackAura extends Function {
         if (handleElytraRotation(t)) {
             ElytraTarget ely = Manager.FUNCTION_MANAGER.elytraTarget;
             boolean elytraOk = (ely == null || !ely.state) || ely.allowPredictHit(t, distance.get().doubleValue());
-            boolean rayOkElytra = !raycast.get() || RayTraceUtil.getMouseOver(t, currYaw, currPitch, distance.get().floatValue()) == t;
-            if (canAttackNow && rayOkElytra && noPotion && elytraOk) {
+            boolean rayOkElytra = !raycast.get() || RayTraceUtil.isLookingAtTarget(t, currYaw, currPitch, distance.get().floatValue(), 0.05);
+            if (canAttackNow && rayOkElytra && noPotion && elytraOk && RayTraceUtil.hasLineOfSight(t)) {
                 attackTarget(mc.player);
                 lastHitMs = System.currentTimeMillis();
             }
@@ -431,9 +434,9 @@ public class AttackAura extends Function {
         float updatedPitch = Manager.ROTATION.getPitch();
 
         boolean rayHitTarget = !raycast.get()
-                || RayTraceUtil.getMouseOver(t, updatedYaw, updatedPitch, distance.get().floatValue()) == t;
+                || RayTraceUtil.isLookingAtTarget(t, updatedYaw, updatedPitch, distance.get().floatValue(), 0.04);
 
-        if (readyToHit && rayHitTarget) {
+        if (readyToHit && rayHitTarget && RayTraceUtil.hasLineOfSight(t)) {
             attackTarget(mc.player);
             lastHitMs = System.currentTimeMillis();
         }
@@ -493,11 +496,11 @@ public class AttackAura extends Function {
             currentHitboxPoint = clampInsideHitbox(t, shiftedPt);
             aimPoint = currentHitboxPoint;
         } else {
-            Vec3d basePos = aimDrift.getDriftPosition(t, false);
+            Vec3d driftedPt = aimDrift.getAdaptiveAimPoint(t, false, targetBehind);
             aimPoint = new Vec3d(
-                    basePos.x + rightX * sideSign * currentSideOffset + humanWaveX,
-                    basePos.y + humanWaveY,
-                    basePos.z + rightZ * sideSign * currentSideOffset + humanWaveZ
+                    driftedPt.x + rightX * sideSign * currentSideOffset + humanWaveX,
+                    driftedPt.y + humanWaveY,
+                    driftedPt.z + rightZ * sideSign * currentSideOffset + humanWaveZ
             );
         }
 
@@ -522,28 +525,42 @@ public class AttackAura extends Function {
 
         float naturalModulation = 0.88f + 0.12f * (float) Math.sin(timeSec * 4.4) + random.nextFloat() * 0.10f;
 
-        float baseYawSpeed;
+        float minYawSpeed;
+        float maxYawSpeed;
+        float rawYawSpeed;
         if (targetBehind) {
-            baseYawSpeed = MathHelper.clamp(yawDiff * 0.72f + 22.0f, 36.0f, 115.0f);
+            minYawSpeed = 36.0f;
+            maxYawSpeed = 115.0f;
+            rawYawSpeed = MathHelper.clamp(yawDiff * 0.72f + 22.0f, minYawSpeed, maxYawSpeed);
         } else if (readyToHit) {
-            baseYawSpeed = MathHelper.clamp(yawDiff * 0.34f + 7.0f, 10.0f, 48.0f);
+            minYawSpeed = 10.0f;
+            maxYawSpeed = 48.0f;
+            rawYawSpeed = MathHelper.clamp(yawDiff * 0.34f + 7.0f, minYawSpeed, maxYawSpeed);
         } else {
-            baseYawSpeed = MathHelper.clamp(yawDiff * 0.18f + 3.5f, 5.0f, 20.0f);
+            minYawSpeed = 5.0f;
+            maxYawSpeed = 20.0f;
+            rawYawSpeed = MathHelper.clamp(yawDiff * 0.18f + 3.5f, minYawSpeed, maxYawSpeed);
         }
         if (focusCorrectionActive) {
-            baseYawSpeed *= 1.06f;
+            rawYawSpeed *= 1.06f;
         }
-        float yawSpeed = baseYawSpeed * naturalModulation;
+        float yawSpeed = GCDUtil.quantizeSpeed(rawYawSpeed * naturalModulation, minYawSpeed, maxYawSpeed * 1.1f);
 
         float minPitchSpeed = verticalEngagement ? (targetBehind ? 3.2f : 2.0f) : 0.7f;
         float maxPitchSpeed = verticalEngagement
                 ? (targetBehind ? 16.0f : (readyToHit ? 10.5f : 5.5f))
                 : (readyToHit ? 3.4f : 1.7f);
         float pitchFactor = verticalEngagement ? 0.18f : 0.07f;
-        float pitchSpeed = MathHelper.clamp(pitchDiff * pitchFactor + minPitchSpeed, minPitchSpeed, maxPitchSpeed)
+        float rawPitchSpeed = MathHelper.clamp(pitchDiff * pitchFactor + minPitchSpeed, minPitchSpeed, maxPitchSpeed)
                 * (0.90f + random.nextFloat() * 0.16f);
+        float pitchSpeed = GCDUtil.quantizeSpeed(rawPitchSpeed, minPitchSpeed, maxPitchSpeed * 1.1f);
 
-        Manager.ROTATION.setSmooth(targetYaw, targetPitch, 1.0f, yawSpeed, pitchSpeed, true);
+        float dampedYaw = MathUtil.dampAngle(currYaw, targetYaw, targetBehind ? 0.65f : 0.42f, yawSpeed);
+        float dampedPitch = MathUtil.dampAngle(currPitch, targetPitch, verticalEngagement ? 0.45f : 0.28f, pitchSpeed);
+        float steppedYaw = GCDUtil.applySensitivityStep(currYaw, dampedYaw, yawSpeed);
+        float steppedPitch = GCDUtil.applySensitivityStep(currPitch, dampedPitch, pitchSpeed);
+
+        Manager.ROTATION.setSmooth(steppedYaw, steppedPitch, 1.0f, yawSpeed, pitchSpeed, true);
 
         float updatedYaw = Manager.ROTATION.getYaw();
         float updatedPitch = Manager.ROTATION.getPitch();
@@ -552,9 +569,9 @@ public class AttackAura extends Function {
         float alignThreshold = targetBehind ? 11.0f : 8.5f;
         boolean yawAlignedForHit = !readyToHit || remainingYaw <= alignThreshold;
         boolean rayHitTarget = !raycast.get()
-                || RayTraceUtil.getMouseOver(t, updatedYaw, updatedPitch, distance.get().floatValue()) == t;
+                || RayTraceUtil.isLookingAtTarget(t, updatedYaw, updatedPitch, distance.get().floatValue(), targetBehind ? 0.08 : 0.04);
 
-        if (readyToHit && yawAlignedForHit && rayHitTarget) {
+        if (readyToHit && yawAlignedForHit && rayHitTarget && RayTraceUtil.hasLineOfSight(t)) {
             attackTarget(mc.player);
             lastHitMs = System.currentTimeMillis();
         }
@@ -651,9 +668,9 @@ public class AttackAura extends Function {
         float remainingYaw = Math.abs(MathHelper.wrapDegrees(targetYaw - updatedYaw));
         boolean yawAlignedForHit = !wantTargetSnap || remainingYaw <= 14.0f;
         boolean rayHitTarget = !raycast.get()
-                || RayTraceUtil.getMouseOver(t, updatedYaw, updatedPitch, distance.get().floatValue()) == t;
+                || RayTraceUtil.isLookingAtTarget(t, updatedYaw, updatedPitch, distance.get().floatValue(), 0.05);
 
-        if (readyToHit && yawAlignedForHit && rayHitTarget) {
+        if (readyToHit && yawAlignedForHit && rayHitTarget && RayTraceUtil.hasLineOfSight(t)) {
             attackTarget(mc.player);
             lastHitMs = System.currentTimeMillis();
         }
@@ -710,7 +727,11 @@ public class AttackAura extends Function {
 
         if (sprintreset.is("Rage")) {
             if (((ClientPlayerEntityAccessor) mc.player).getLastSprinting()) {
-                mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
+                NetworkUtils.sendThrottledPacket(
+                        new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING),
+                        80L,
+                        true
+                );
                 mc.player.setSprinting(false);
                 sprintStop = true;
             }
@@ -734,7 +755,11 @@ public class AttackAura extends Function {
 
         if (sprintreset.is("Rage") && sprintStop && canStartSprint) {
             if (((ClientPlayerEntityAccessor) mc.player).getLastSprinting()) {
-                mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.START_SPRINTING));
+                NetworkUtils.sendThrottledPacket(
+                        new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.START_SPRINTING),
+                        80L,
+                        true
+                );
                 mc.player.setSprinting(true);
             }
         }
